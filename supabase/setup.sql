@@ -10,6 +10,29 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- Normalize the original Raider Exchange role vocabulary to the current app.
+-- Earlier deployments used "member"; ExchangeVault uses "user".
+do $exchangevault_profile_role_migration$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid='public.profiles'::regclass
+      and contype='c' and pg_get_constraintdef(oid) ilike '%role%'
+  loop
+    execute format('alter table public.profiles drop constraint %I',c.conname);
+  end loop;
+  update public.profiles set role='user' where role='member';
+  update public.profiles set role='user' where role is null or role not in ('user','admin');
+  alter table public.profiles alter column role set default 'user';
+  alter table public.profiles alter column role set not null;
+  alter table public.profiles
+    drop constraint if exists profiles_role_check;
+  alter table public.profiles
+    add constraint profiles_role_check check (role in ('user','admin'));
+end;
+$exchangevault_profile_role_migration$;
+
 -- Private owner setting used by the signup trigger; not available to browser roles.
 create table if not exists public.exchangevault_settings (
   setting_key text primary key,
@@ -45,6 +68,7 @@ begin
 end;
 $$;
 drop trigger if exists on_auth_user_created on auth.users;
+drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created after insert on auth.users
 for each row execute procedure public.handle_new_user();
 
@@ -83,7 +107,7 @@ do $exchangevault_migration$
 declare
   legacy_column text;
 begin
-  foreach legacy_column in array array['name','blueprint','blueprint_title','item_name','title','blueprint_id'] loop
+  foreach legacy_column in array array['name','blueprint','blueprint_title','blueprint_key','item_name','title','blueprint_id'] loop
     if exists (
       select 1 from information_schema.columns
       where table_schema='public' and table_name='blueprint_progress'
@@ -141,7 +165,7 @@ begin
     from pg_attribute a
     where a.attrelid='public.blueprint_progress'::regclass
       and a.attnum > 0 and not a.attisdropped
-      and a.attname = any(array['name','blueprint','blueprint_title','item_name','title','blueprint_id'])
+      and a.attname = any(array['name','blueprint','blueprint_title','blueprint_key','item_name','title','blueprint_id'])
       and a.atttypid in ('text'::regtype,'varchar'::regtype,'bpchar'::regtype)
   loop
     if coalesce(payload->>legacy_column,'') = '' then
@@ -233,6 +257,24 @@ alter table public.listings alter column id set default gen_random_uuid();
 alter table public.listings alter column id set not null;
 create unique index if not exists listings_id_uidx on public.listings(id);
 
+-- The previous listing table limited titles to 80 characters; the current form allows 100.
+do $exchangevault_listing_title_migration$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid='public.listings'::regclass
+      and contype='c' and pg_get_constraintdef(oid) ilike '%char_length(title)%'
+  loop
+    execute format('alter table public.listings drop constraint %I',c.conname);
+  end loop;
+  alter table public.listings
+    drop constraint if exists listings_title_length_check;
+  alter table public.listings
+    add constraint listings_title_length_check check (char_length(title) between 3 and 100);
+end;
+$exchangevault_listing_title_migration$;
+
 -- Copy the legacy owner into the app's canonical owner field and vice versa.
 update public.listings
 set user_id=coalesce(user_id,owner_id),
@@ -275,6 +317,76 @@ create table if not exists public.trades (
 );
 create unique index if not exists one_open_trade_per_listing on public.trades(listing_id) where status in ('pending','accepted');
 
+-- Import existing trades and messages from the original Raider Exchange schema.
+-- An older deployment allowed multiple active requests for one listing; retain the
+-- oldest accepted/requested record as active and mark any extras declined.
+do $exchangevault_legacy_trade_migration$
+begin
+  if to_regclass('public.trade_requests') is not null then
+    insert into public.trades(id,listing_id,requester_id,owner_id,status,created_at,updated_at)
+    with ranked as (
+      select tr.*,
+        row_number() over (
+          partition by tr.listing_id
+          order by case when tr.status='accepted' then 0 else 1 end,
+                   tr.created_at asc, tr.id
+        ) as active_rank
+      from public.trade_requests tr
+      join public.listings l on l.id=tr.listing_id
+    )
+    select r.id,r.listing_id,r.requester_id,r.owner_id,
+      case
+        when r.status in ('requested','accepted')
+          and (r.active_rank>1 or exists(
+            select 1 from public.trades existing
+            where existing.listing_id=r.listing_id
+              and existing.status in ('pending','accepted')
+              and existing.id<>r.id
+          )) then 'declined'
+        when r.status='requested' then 'pending'
+        else r.status
+      end,
+      r.created_at,r.updated_at
+    from ranked r
+    on conflict(id) do nothing;
+  end if;
+
+  if to_regclass('public.trade_messages') is not null then
+    insert into public.messages(id,trade_id,sender_id,body,created_at)
+    select m.id,m.trade_id,m.sender_id,m.body,m.created_at
+    from public.trade_messages m
+    join public.trades t on t.id=m.trade_id
+    on conflict(id) do nothing;
+  end if;
+end;
+$exchangevault_legacy_trade_migration$;
+
+-- Reviews created by the old app referenced trade_requests. Repoint the FK
+-- after the same trade IDs have been copied into public.trades.
+do $exchangevault_reviews_fk_migration$
+declare c record;
+begin
+  if to_regclass('public.trade_requests') is not null then
+    for c in
+      select conname from pg_constraint
+      where conrelid='public.reviews'::regclass
+        and contype='f' and confrelid='public.trade_requests'::regclass
+    loop
+      execute format('alter table public.reviews drop constraint %I',c.conname);
+    end loop;
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid='public.reviews'::regclass
+      and contype='f' and confrelid='public.trades'::regclass
+  ) then
+    alter table public.reviews
+      add constraint reviews_trade_exchangevault_fkey
+      foreign key(trade_id) references public.trades(id) on delete cascade;
+  end if;
+end;
+$exchangevault_reviews_fk_migration$;
+
 create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
   trade_id uuid not null references public.trades(id) on delete cascade,
@@ -304,6 +416,31 @@ create table if not exists public.reports (
   status text not null default 'open' check(status in ('open','reviewed','dismissed')),
   created_at timestamptz not null default now()
 );
+
+-- The first schema used reviewing/resolved; the current UI uses reviewed.
+do $exchangevault_reports_status_migration$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid='public.reports'::regclass
+      and contype='c' and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format('alter table public.reports drop constraint %I',c.conname);
+  end loop;
+  update public.reports
+  set status=case
+    when status in ('reviewing','resolved') then 'reviewed'
+    when status in ('open','reviewed','dismissed') then status
+    else 'open'
+  end;
+  alter table public.reports
+    drop constraint if exists reports_status_exchangevault_check;
+  alter table public.reports
+    add constraint reports_status_exchangevault_check
+    check (status in ('open','reviewed','dismissed'));
+end;
+$exchangevault_reports_status_migration$;
 
 alter table public.profiles enable row level security;
 alter table public.blueprint_progress enable row level security;
