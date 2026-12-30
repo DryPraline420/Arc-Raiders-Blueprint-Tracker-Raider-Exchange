@@ -586,7 +586,7 @@ details>
         <section className="bp-grid" aria-live="polite">
           {visibleBlueprints.map((item,index)=>{
             const done=learned.has(item.name)
-            return <button type="button" key={item.name} className={'bp-card'+(done?' done':'')} onClick={()=>toggleBlueprint(item.name) aria-pressed={done} aria-label={(done?'Unmark ':'Mark ')+item.name+(done?' as missing':' as learned')} disabled={savingBlueprints.has(item.name)}>
+            return <button type="button" key={item.name} className={'bp-card'+(done?' done':'')} onClick={()=>toggleBlueprint(item.name)} aria-pressed={done} aria-label={(done?'Unmark ':'Mark ')+item.name+(done?' as missing':' as learned')} disabled={savingBlueprints.has(item.name)}>
               <BlueprintArtwork blueprint={item}/>
               <span className="bp-card-info"><strong className="bp-card-name">{item.name}</strong><small>{item.category.toUpperCase()} · ENTRY {String(BLUEPRINT_ENTRY_NUMBERS.get(item.name)).padStart(2,'0')}</small></span>
               <span className="bp-check" aria-hidden="true">{savingBlueprints.has(item.name)?'…':done?'✓':''}</span>
