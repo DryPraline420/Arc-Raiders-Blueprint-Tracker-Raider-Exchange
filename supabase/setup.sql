@@ -389,7 +389,11 @@ begin
       select tr.*,
         row_number() over (
           partition by tr.listing_id
-          order by case when tr.status='accepted' then 0 else 1 end,
+          order by case
+                     when tr.status='accepted' then 0
+                     when tr.status='requested' then 1
+                     else 2
+                   end,
                    tr.created_at asc, tr.id
         ) as active_rank
       from public.trade_requests tr
