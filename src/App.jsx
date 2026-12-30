@@ -99,7 +99,7 @@ function extractLearnedBlueprintNames(payload) {
   return [...found]
 }
 
-export default function App()export default function App() {
+export default function App() {
   const [session,setSession] = useState(null)
   const [profile,setProfile] = useState(null)
   const [tab,setTab] = useState('Overview')
