@@ -5,7 +5,8 @@ export const DEFAULT_THEME = {
   text:'#e8eee5',muted:'#98a48f',
   panelOpacity:96,radius:10,columns:3,cardSize:'normal',
   backgroundMode:'game-art',backgroundUrl:'',backgroundImage:'',
-  showBackdrop:true,glow:true
+  showBackdrop:true,glow:true,
+  matrixEnabled:false,matrixSpeed:4,matrixGlyphSet:'matrix',matrixEmoji:'⚔️🔧🛠️🛰️🧪🧬💊⚡🔋',matrixOpacity:0.22,matrixDensity:1
 }
 
 export const FONT_OPTIONS = [
@@ -50,6 +51,11 @@ export function loadSavedTheme() {
     if(!THEME_PRESETS[merged.palette])merged.palette='wasteland'
     if(!['game-art','custom','none'].includes(merged.backgroundMode))merged.backgroundMode='game-art'
     if(!['compact','normal','large'].includes(merged.cardSize))merged.cardSize='normal'
+    merged.matrixSpeed=Math.max(1,Math.min(10,Number(merged.matrixSpeed)||4))
+    if(!['matrix','numbers','symbols','emoji'].includes(merged.matrixGlyphSet))merged.matrixGlyphSet='matrix'
+    merged.matrixOpacity=Math.max(.04,Math.min(.7,Number(merged.matrixOpacity)||.22))
+    if(!['0.5','1','1.4'].includes(String(merged.matrixDensity)))merged.matrixDensity=1
+    if(typeof merged.matrixEmoji!=='string')merged.matrixEmoji=DEFAULT_THEME.matrixEmoji
     if(![1,2,3,4].includes(Number(merged.columns)))merged.columns=3
     return merged
   } catch { return {...DEFAULT_THEME} }
