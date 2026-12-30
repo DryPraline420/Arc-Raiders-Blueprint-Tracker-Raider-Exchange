@@ -40,7 +40,7 @@ create table if not exists public.exchangevault_settings (
 );
 alter table public.exchangevault_settings enable row level security;
 revoke all on public.exchangevault_settings from public, anon, authenticated;
--- Replace this placeholder with the email used for your trusted owner account before running this file.
+-- Trusted owner email configured for the ExchangeVault administrator account.
 insert into public.exchangevault_settings(setting_key,setting_value)
 values('owner_email',lower('lopezfabian2375@gmail.com'))
 on conflict(setting_key) do update set setting_value=excluded.setting_value;
@@ -256,6 +256,12 @@ update public.listings set id=gen_random_uuid() where id is null;
 alter table public.listings alter column id set default gen_random_uuid();
 alter table public.listings alter column id set not null;
 create unique index if not exists listings_id_uidx on public.listings(id);
+
+-- Remove retired giveaway-only rules from the original listing table; the current
+-- website's form and category guidance enforce the community posting rules.
+alter table public.listings
+  drop constraint if exists in_game_posts_are_giveaways,
+  drop constraint if exists giveaway_request_only_in_game;
 
 -- The previous listing table limited titles to 80 characters; the current form allows 100.
 do $exchangevault_listing_title_migration$
