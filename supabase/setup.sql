@@ -24,7 +24,7 @@ on conflict(setting_key) do update set setting_value=excluded.setting_value;
 
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path=public
-as $
+as $$
 declare
   owner_email text;
   chosen_username text;
@@ -43,7 +43,7 @@ begin
     set role=case when chosen_role='admin' then 'admin' else public.profiles.role end;
   return new;
 end;
-$;
+$$;
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
 for each row execute procedure public.handle_new_user();
