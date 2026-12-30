@@ -30,3 +30,10 @@
 .discord-banner small{color:#aab6a2;font-size:11px}
 .discord-banner a{text-decoration:none;white-space:nowrap}
 @media(max-width:700px){.discord-banner{align-items:flex-start;flex-direction:column}.rep-search{flex-direction:column}}
+
+.blueprint{grid-template-columns:64px 1fr;min-height:88px;align-items:center}
+.blueprint-art{grid-row:span 2;position:relative;width:58px;height:58px;padding:4px;border:1px solid #53644a;border-radius:7px;background:#222b20;display:grid;place-items:center;overflow:hidden}
+.blueprint-art img{display:block;width:100%;height:100%;object-fit:contain;image-rendering:auto}
+.blueprint-art i{font-style:normal;font-size:12px;font-weight:900;color:#c5ef7b}
+.blueprint-art em{position:absolute;right:2px;top:2px;background:#b7e96d;color:#172012;border-radius:50%;font-style:normal;font-weight:900;font-size:11px;width:18px;height:18px;display:grid;place-items:center}
+.blueprint.learned .blueprint-art{border-color:#9acb5e}
