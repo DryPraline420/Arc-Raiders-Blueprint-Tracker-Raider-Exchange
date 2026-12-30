@@ -19,7 +19,7 @@ alter table public.exchangevault_settings enable row level security;
 revoke all on public.exchangevault_settings from public, anon, authenticated;
 -- Replace this placeholder with the email used for your trusted owner account before running this file.
 insert into public.exchangevault_settings(setting_key,setting_value)
-values('owner_email',lower('YOUR_OWNER_EMAIL@example.com'))
+values('owner_email',lower('lopezfabian2375@gmail.com'))
 on conflict(setting_key) do update set setting_value=excluded.setting_value;
 
 create or replace function public.handle_new_user()
@@ -212,6 +212,47 @@ create table if not exists public.listings (
   created_at timestamptz not null default now()
 );
 
+-- Compatibility for existing deployments where listings used owner_id
+-- rather than user_id. The app uses user_id; keep both columns synchronized.
+alter table public.listings
+  add column if not exists user_id uuid references public.profiles(id) on delete cascade,
+  add column if not exists owner_id uuid references public.profiles(id) on delete cascade,
+  add column if not exists listing_type text not null default 'Offering',
+  add column if not exists item_name text not null default '',
+  add column if not exists trade_notes text not null default '',
+  add column if not exists status text not null default 'open',
+  add column if not exists created_at timestamptz not null default now();
+
+-- Copy the legacy owner into the app's canonical owner field and vice versa.
+update public.listings
+set user_id=coalesce(user_id,owner_id),
+    owner_id=coalesce(owner_id,user_id)
+where user_id is null or owner_id is null;
+
+create or replace function public.exchangevault_sync_listing_owner_columns()
+returns trigger language plpgsql set search_path=public
+as $exchangevault_listing_owner$
+begin
+  if tg_op='INSERT' then
+    new.user_id := coalesce(new.user_id,new.owner_id,auth.uid());
+    new.owner_id := new.user_id;
+  elsif new.user_id is distinct from old.user_id then
+    new.owner_id := new.user_id;
+  elsif new.owner_id is distinct from old.owner_id then
+    new.user_id := new.owner_id;
+  else
+    new.user_id := coalesce(new.user_id,new.owner_id);
+    new.owner_id := new.user_id;
+  end if;
+  return new;
+end;
+$exchangevault_listing_owner$;
+
+drop trigger if exists exchangevault_sync_listing_owner_columns on public.listings;
+create trigger exchangevault_sync_listing_owner_columns
+before insert or update on public.listings
+for each row execute function public.exchangevault_sync_listing_owner_columns();
+
 create table if not exists public.trades (
   id uuid primary key default gen_random_uuid(),
   listing_id uuid not null references public.listings(id) on delete restrict,
@@ -267,20 +308,20 @@ create policy "profiles visible to community" on public.profiles for select to a
 drop policy if exists "profile owner update" on public.profiles;
 create policy "profile owner update" on public.profiles for update to authenticated using (auth.uid()=id) with check (auth.uid()=id);
 drop policy if exists "blueprint owner read" on public.blueprint_progress;
-create policy "blueprint owner read" on public.blueprint_progress for select to authenticated using (auth.uid()=user_id);
+create policy "blueprint owner read" on public.blueprint_progress for select to authenticated using (auth.uid()=coalesce(user_id,owner_id));
 drop policy if exists "blueprint owner write" on public.blueprint_progress;
-create policy "blueprint owner write" on public.blueprint_progress for all to authenticated using (auth.uid()=user_id) with check (auth.uid()=user_id);
+create policy "blueprint owner write" on public.blueprint_progress for all to authenticated using (auth.uid()=coalesce(user_id,owner_id)) with check (auth.uid()=coalesce(user_id,owner_id));
 drop policy if exists "active listings visible" on public.listings;
 create policy "active listings visible" on public.listings for select to authenticated using (status <> 'removed');
 drop policy if exists "listing owner insert" on public.listings;
-create policy "listing owner insert" on public.listings for insert to authenticated with check (auth.uid()=user_id);
+create policy "listing owner insert" on public.listings for insert to authenticated with check (auth.uid()=coalesce(user_id,owner_id));
 drop policy if exists "listing owner update" on public.listings;
 drop policy if exists "admin removes listings" on public.listings;
 drop policy if exists "listing owner or admin update" on public.listings;
 create policy "listing owner or admin update" on public.listings
 for update to authenticated
-using(auth.uid()=user_id or exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin'))
-with check(auth.uid()=user_id or exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin'));
+using(auth.uid()=coalesce(user_id,owner_id) or exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin'))
+with check(auth.uid()=coalesce(user_id,owner_id) or exists(select 1 from public.profiles p where p.id=auth.uid() and p.role='admin'));
 
 drop policy if exists "trade participants read" on public.trades;
 create policy "trade participants read" on public.trades for select to authenticated using (auth.uid()=owner_id or auth.uid()=requester_id);
@@ -313,8 +354,8 @@ begin
   if exists(select 1 from public.profiles where id=auth.uid() and suspended) then raise exception 'This account is suspended'; end if;
   select * into l from public.listings where id=p_listing_id for update;
   if not found or l.status <> 'open' then raise exception 'This listing is not available'; end if;
-  if l.user_id=auth.uid() then raise exception 'You cannot request your own listing'; end if;
-  insert into public.trades(listing_id,requester_id,owner_id) values(l.id,auth.uid(),l.user_id) returning id into tid;
+  if coalesce(l.user_id,l.owner_id)=auth.uid() then raise exception 'You cannot request your own listing'; end if;
+  insert into public.trades(listing_id,requester_id,owner_id) values(l.id,auth.uid(),coalesce(l.user_id,l.owner_id)) returning id into tid;
   return tid;
 end;
 $$;
