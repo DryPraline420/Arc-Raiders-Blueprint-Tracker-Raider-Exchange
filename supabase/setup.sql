@@ -215,13 +215,23 @@ create table if not exists public.listings (
 -- Compatibility for existing deployments where listings used owner_id
 -- rather than user_id. The app uses user_id; keep both columns synchronized.
 alter table public.listings
+  add column if not exists id uuid default gen_random_uuid(),
   add column if not exists user_id uuid references public.profiles(id) on delete cascade,
   add column if not exists owner_id uuid references public.profiles(id) on delete cascade,
+  add column if not exists title text not null default 'Legacy listing',
+  add column if not exists category text not null default 'In-game',
   add column if not exists listing_type text not null default 'Offering',
   add column if not exists item_name text not null default '',
+  add column if not exists description text not null default 'Legacy listing migrated from an earlier schema.',
   add column if not exists trade_notes text not null default '',
   add column if not exists status text not null default 'open',
   add column if not exists created_at timestamptz not null default now();
+
+-- Complete key fields for legacy rows before indexes and foreign keys use them.
+update public.listings set id=gen_random_uuid() where id is null;
+alter table public.listings alter column id set default gen_random_uuid();
+alter table public.listings alter column id set not null;
+create unique index if not exists listings_id_uidx on public.listings(id);
 
 -- Copy the legacy owner into the app's canonical owner field and vice versa.
 update public.listings
