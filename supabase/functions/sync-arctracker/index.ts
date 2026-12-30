@@ -80,11 +80,11 @@ Deno.serve(async (req) => {
 
   const userKey = String(body.userKey || "")
     .trim()
-    .replace(/^Bearer\\s+/i, "")
+    .replace(/^Bearer\s+/i, "")
     .replace(/^["']|["']$/g, "")
-    .replace(/[\\s\\u200B-\\u200D\\uFEFF]/g, "");
+    .replace(/[\s\u200B-\u200D\uFEFF]/g, "");
 
-  if (!userKey.startsWith("arc_u1_") || /[^\\x21-\\x7E]/.test(userKey)) {
+  if (!userKey.startsWith("arc_u1_") || /[^\x21-\x7E]/.test(userKey)) {
     return json({
       error: "Enter the full ARC Tracker personal key beginning with arc_u1_. The arc_k1_ key is the app key and belongs in Supabase secrets.",
     }, 400);
