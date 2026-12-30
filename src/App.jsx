@@ -470,7 +470,11 @@ export default function App() {
         <article className="credits-card"><div className="credits-mark">JW</div><div><b>jimmywangtang</b><small>Project credits</small><a href="https://github.com/jimmywangtang" target="_blank" rel="noreferrer">View GitHub profile ↗</a></div></article>
       </div>
     </>}
-    <footer>Independent community project. Not affiliated with Embark Studios. In-game listings are for free giveaways and co-op coordination only.</footer>
+    <section className="discord-banner">
+        <div><p className="eyebrow">NEED A HAND, RAIDER?</p><b>Find guides, ask questions and squad up.</b><small>Join the Raider Exchange Discord community for game help, updates and community discussion.</small></div>
+        <a className="primary" href="https://discord.gg/cnEuFMJDqW" target="_blank" rel="noreferrer">Join Discord ↗</a>
+      </section>
+      <footer>Independent community project. Not affiliated with Embark Studios. In-game listings are for free giveaways and co-op coordination only.</footer>
     </main>
   </div>
 }
