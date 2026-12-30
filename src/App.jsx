@@ -74,7 +74,6 @@ export default function App() {
   const [blueprintHideLearned,setBlueprintHideLearned] = useState(false)
   const [blueprintImportBusy,setBlueprintImportBusy] = useState(false)
   const [blueprintSaveStatus,setBlueprintSaveStatus] = useState('Cloud auto-save on')
-  const [reloadingBlueprints,setReloadingBlueprints] = useState(false)
   const [repSearch,setRepSearch] = useState('')
   const [repMatches,setRepMatches] = useState([])
   const [repVotes,setRepVotes] = useState([])
@@ -216,25 +215,6 @@ export default function App() {
       }
     })
   }
-  async function reloadCloudBlueprints() {
-    if(!session?.user||!supabase){setNotice('Sign in to reload cloud progress.');return}
-    setReloadingBlueprints(true);setBlueprintSaveStatus('Loading from account…');setNotice('')
-    try{
-      const {data,error}=await supabase.from('blueprint_progress').select('*')
-        .eq('user_id',session.user.id).order('updated_at',{ascending:false})
-      if(error){
-        if(error.code==='42P01'||error.code==='PGRST205')throw new Error('Blueprint cloud storage is missing. Run supabase/setup.sql in Supabase SQL Editor.')
-        throw error
-      }
-      blueprintRowsRef.current=data||[]
-      setBlueprints(data||[])
-      setBlueprintSaveStatus('Cloud save up to date')
-      const total=BLUEPRINTS.filter(item=>(data||[]).some(row=>row.blueprint_name===item.name&&row.learned)).length
-      setNotice('Progress restored from your account: '+total+' of '+BLUEPRINTS.length+' blueprints learned.')
-    }catch(error){setBlueprintSaveStatus('Reload failed');setNotice(error?.message||'Could not reload cloud progress.')}
-    finally{setReloadingBlueprints(false)}
-  }
-
   async function toggleBlueprint(name) {
     if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your ExchangeVault account.');return}
     if(savingBlueprintNamesRef.current.has(name))return
@@ -555,7 +535,6 @@ export default function App() {
             <div className="bp-stat-line"><strong>{learnedCount} / {BLUEPRINTS.length}</strong><span className="bp-stat-label">LEARNED</span></div>
             <div className="bp-progress-track"><i style={{width:progress+'%'}}/></div>
             <div className="bp-stat-line"><span>{missingCount} remaining</span><span className="bp-save-status">● {session?.user?blueprintSaveStatus:'Sign in to cloud save'}</span></div>
-            <button type="button" className="secondary small bp-reload" onClick={reloadCloudBlueprints} disabled={reloadingBlueprints}>{reloadingBlueprints?'Reloading cloud…':'Reload cloud progress'}</button>
           </section>
         </div>
 
