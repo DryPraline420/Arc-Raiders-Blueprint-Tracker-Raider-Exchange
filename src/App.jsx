@@ -261,7 +261,6 @@ export default function App() {
       setNotice(name+(nextLearned?' marked learned. Click again to remove its highlight.':' unmarked. Its highlight has been removed.'))
     }catch(error){
       blueprintRowsRef.current=previous
-      blueprintRowsRef.current=previous
       setBlueprints(previous)
       setBlueprintSaveStatus('Save failed')
       setNotice(error?.message||'Could not save this blueprint.')
@@ -283,7 +282,7 @@ export default function App() {
   }
 
   async function setVisibleBlueprintsLearned(shouldLearn) {
-    if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your Raider account.');return}
+    if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your ExchangeVault account.');return}
     if(!visibleBlueprints.length){setNotice('There are no visible blueprints to update.');return}
     const previous=blueprintRowsRef.current
     const timestamp=new Date().toISOString()
@@ -307,6 +306,7 @@ export default function App() {
       setBlueprintSaveStatus('All changes saved')
       setNotice(rows.length+' visible blueprints '+(shouldLearn?'marked learned':'unmarked')+' and saved to your Raider account.')
     }catch(error){
+      blueprintRowsRef.current=previous
       setBlueprints(previous)
       setBlueprintSaveStatus('Save failed')
       setNotice(error?.message||'Could not save visible blueprint changes.')
@@ -332,7 +332,7 @@ export default function App() {
   async function importBlueprintProgress(event) {
     const file=event.target.files?.[0]
     if(!file)return
-    if(!session?.user||!supabase){setNotice('Sign in before importing progress so it can be saved to your Raider account.');event.target.value='';return}
+    if(!session?.user||!supabase){setNotice('Sign in before importing progress so it can be saved to your ExchangeVault account.');event.target.value='';return}
     setBlueprintImportBusy(true);setNotice('')
     try{
       const parsed=JSON.parse(await file.text())
@@ -366,7 +366,7 @@ export default function App() {
       setBlueprintView('all')
       setBlueprintHideLearned(false)
       setBlueprintSaveStatus('Imported and saved')
-      setNotice('Imported '+names.size+' learned blueprints and saved the restored collection to your Raider account.')
+      setNotice('Imported '+names.size+' learned blueprints and saved the restored collection to your ExchangeVault account.')
     }catch(error){
       setNotice(error?.message||'Could not import this blueprint progress file.')
     }finally{
@@ -375,7 +375,7 @@ export default function App() {
     }
   }
 
-  async function publishListingasync function publishListing(e) {
+  async function publishListing(e) {
     e.preventDefault()
     await perform(async()=>{
       const {error}=await supabase.from('listings').insert({...draft,user_id:session.user.id})
