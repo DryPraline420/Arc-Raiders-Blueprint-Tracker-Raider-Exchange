@@ -205,7 +205,24 @@ where p.user_id=keep.user_id
 create unique index if not exists blueprint_progress_user_blueprint_name_uidx
 on public.blueprint_progress(user_id,blueprint_name);
 
--- Migrate corrected catalogue names without losing an existing learned flag.
+-- Migrate corrected catalogue names without losing learned state. Update an
+-- already-existing canonical row first, so the legacy blueprint_key primary key
+-- cannot collide when an alias and its corrected name are both present.
+with renamed(old_name,new_name) as (
+  values
+    ('Angled Grip I','Angled Grip II'),
+    ('Compensator I','Compensator II'),
+    ('Extended Shotgun Mag I','Extended Shotgun Mag II'),
+    ('Trigger Nade','Trigger ''Nade')
+)
+update public.blueprint_progress canonical
+set learned=coalesce(canonical.learned,false) or coalesce(old.learned,false),
+    updated_at=greatest(canonical.updated_at,old.updated_at)
+from public.blueprint_progress old
+join renamed r on r.old_name=old.blueprint_name
+where canonical.user_id=old.user_id
+  and canonical.blueprint_name=r.new_name;
+
 with renamed(old_name,new_name) as (
   values
     ('Angled Grip I','Angled Grip II'),
@@ -214,12 +231,17 @@ with renamed(old_name,new_name) as (
     ('Trigger Nade','Trigger ''Nade')
 )
 insert into public.blueprint_progress(user_id,blueprint_name,learned,updated_at)
-select p.user_id,r.new_name,p.learned,p.updated_at
-from public.blueprint_progress p
-join renamed r on r.old_name=p.blueprint_name
+select old.user_id,r.new_name,old.learned,old.updated_at
+from public.blueprint_progress old
+join renamed r on r.old_name=old.blueprint_name
+where not exists (
+  select 1 from public.blueprint_progress canonical
+  where canonical.user_id=old.user_id and canonical.blueprint_name=r.new_name
+)
 on conflict(user_id,blueprint_name) do update
 set learned=public.blueprint_progress.learned or excluded.learned,
     updated_at=greatest(public.blueprint_progress.updated_at,excluded.updated_at);
+
 delete from public.blueprint_progress
 where blueprint_name in ('Angled Grip I','Compensator I','Extended Shotgun Mag I','Trigger Nade');
 
