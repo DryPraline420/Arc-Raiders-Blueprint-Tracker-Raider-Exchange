@@ -8,6 +8,41 @@ const blueprintImage = name => BLUEPRINT_IMAGES[name] || ''
 const dateText = value => value ? new Date(value).toLocaleString() : ''
 const errText = e => e?.message || 'Something went wrong. Please try again.'
 
+function normalizeBlueprintName(value) {
+  return String(value ?? '').normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')
+}
+function extractLearnedBlueprintNames(payload) {
+  const canonical=new Map(BLUEPRINTS.map(item=>[normalizeBlueprintName(item.name),item.name]))
+  const found=new Set()
+  const listKeys=new Set(['learned','learnedblueprints','blueprintslearned','knownblueprints','unlockedblueprints','ownedblueprints'])
+  const nameKeys=['name','blueprint_name','blueprintName','item_name','itemName','title']
+  const flagKeys=['learned','is_learned','isLearned','unlocked','is_unlocked','isUnlocked','known','discovered','owned','has_blueprint','hasBlueprint']
+  const positive=new Set(['learned','unlocked','known','discovered','owned','complete','completed','true'])
+  const negative=new Set(['missing','unknown','locked','not_learned','false','incomplete'])
+  const add=value=>{const match=canonical.get(normalizeBlueprintName(value));if(match)found.add(match)}
+  function walk(node,key='',learnedContext=false,depth=0){
+    if(node==null||depth>30)return
+    if(Array.isArray(node)){
+      const isLearnedList=learnedContext||listKeys.has(normalizeBlueprintName(key))
+      for(const item of node){if(typeof item==='string'){if(isLearnedList)add(item)}else walk(item,key,isLearnedList,depth+1)}
+      return
+    }
+    if(typeof node!=='object')return
+    const name=nameKeys.map(k=>node[k]).find(v=>typeof v==='string'&&v.trim())
+    const explicit=flagKeys.map(k=>node[k]).find(v=>v!==undefined&&v!==null)
+    const status=String(node.status??node.state??'').toLowerCase()
+    const learnedAt=node.learned_at??node.learnedAt??node.unlocked_at??node.unlockedAt
+    if(name&&(flagKeys.some(k=>node[k]===true)||Boolean(learnedAt)||positive.has(status)||(learnedContext&&explicit===undefined&&!negative.has(status))))add(name)
+    for(const [childKey,value] of Object.entries(node)){
+      const normalized=normalizeBlueprintName(childKey),direct=canonical.get(normalized)
+      if(direct&&(value===true||value===1||value==='true'||(value&&typeof value==='object'&&(value.learned===true||value.is_learned===true))))add(direct)
+      else walk(value,childKey,learnedContext||listKeys.has(normalized),depth+1)
+    }
+  }
+  walk(payload)
+  return [...found]
+}
+
 export default function App() {
   const [session,setSession] = useState(null)
   const [profile,setProfile] = useState(null)
@@ -28,6 +63,10 @@ export default function App() {
   const [selectedTrade,setSelectedTrade] = useState('')
   const [messageDraft,setMessageDraft] = useState('')
   const [reviewDraft,setReviewDraft] = useState({trade_id:'',rating:5,comment:''})
+  const [blueprintView,setBlueprintView] = useState('all')
+  const [arcTrackerUserKey,setArcTrackerUserKey] = useState('')
+  const [syncingBlueprints,setSyncingBlueprints] = useState(false)
+  const [lastBlueprintSync,setLastBlueprintSync] = useState(()=>{try{return localStorage.getItem('raider-arc-sync-at')||''}catch{return ''}})
   const [repSearch,setRepSearch] = useState('')
   const [repMatches,setRepMatches] = useState([])
   const [repVotes,setRepVotes] = useState([])
@@ -82,8 +121,11 @@ export default function App() {
   },[notice])
 
   const learned = useMemo(()=>new Set(blueprints.filter(b=>b.learned).map(b=>b.blueprint_name)),[blueprints])
-  const progress = Math.round(learned.size/BLUEPRINTS.length*100)
-  const filteredBlueprints = BLUEPRINTS.filter(b=>(filter==='All'||filter===b.category)&&b.name.toLowerCase().includes(search.toLowerCase()))
+  const learnedCount = BLUEPRINTS.filter(b=>learned.has(b.name)).length
+  const missingCount = BLUEPRINTS.length-learnedCount
+  const progress = Math.round(learnedCount/BLUEPRINTS.length*100)
+  const filteredBlueprints = BLUEPRINTS.filter(b=>(filter==='All'||b.category===filter)&&b.name.toLowerCase().includes(search.toLowerCase()))
+  const visibleBlueprints = filteredBlueprints.filter(b=>blueprintView==='missing'?!learned.has(b.name):blueprintView==='learned'?learned.has(b.name):true)
   const openListings = listings.filter(x=>x.status==='open' && (filter==='All'||x.category===filter) && [x.title,x.item_name,x.description].join(' ').toLowerCase().includes(search.toLowerCase()))
   const activeTrades = trades.filter(t=>['pending','accepted'].includes(t.status))
   const currentTrade = trades.find(t=>t.id===selectedTrade) || activeTrades[0]
@@ -113,6 +155,28 @@ export default function App() {
       const {error}=await supabase.from('blueprint_progress').upsert({user_id:session.user.id,blueprint_name:name,learned:!learned.has(name),updated_at:new Date().toISOString()},{onConflict:'user_id,blueprint_name'})
       if(error) throw error
     })
+  }
+  async function syncBlueprintsFromArcTracker(e) {
+    e.preventDefault()
+    const userKey=arcTrackerUserKey.trim()
+    if(!userKey.startsWith('arc_u1_')){setNotice('Enter an ARC Tracker personal key beginning with arc_u1_.');return}
+    setSyncingBlueprints(true);setNotice('')
+    try{
+      const {data,error}=await supabase.functions.invoke('sync-arctracker',{body:{userKey}})
+      if(error)throw error
+      const names=extractLearnedBlueprintNames(data?.result??data?.data??data)
+      if(!names.length)throw new Error('No learned blueprint names were recognized. Check that the key has the blueprints:read scope.')
+      const rows=names.map(blueprint_name=>({user_id:session.user.id,blueprint_name,learned:true,updated_at:new Date().toISOString()}))
+      const {error:saveError}=await supabase.from('blueprint_progress').upsert(rows,{onConflict:'user_id,blueprint_name'})
+      if(saveError)throw saveError
+      await refresh(session.user)
+      const syncedAt=new Date().toISOString()
+      setLastBlueprintSync(syncedAt)
+      try{localStorage.setItem('raider-arc-sync-at',syncedAt)}catch{}
+      setArcTrackerUserKey('')
+      setNotice('Synced '+names.length+' learned blueprints. Existing manual progress was merged, not overwritten.')
+    }catch(error){setNotice(errText(error))}
+    finally{setSyncingBlueprints(false)}
   }
   async function publishListing(e) {
     e.preventDefault()
@@ -196,8 +260,22 @@ export default function App() {
     <aside className="sidebar"><Brand/><div className="nav-caption">COMMAND</div>{NAV.filter(x=>x!=='Moderation'||profile?.role==='admin').map((x,i)=><button key={x} className={tab===x?'nav-item selected':'nav-item'} onClick={()=>setTab(x)}><span>{['⌂','▤','⇄','⇆','✉','★','⚑','⚙'][i]}</span>{x}</button>)}<div className="side-profile"><div className="avatar">{(profile?.username||'R').slice(0,1).toUpperCase()}</div><div><b>{profile?.username||'Raider'}</b><small>{profile?.role==='admin'?'Administrator':'Community member'}</small></div><button title="Sign out" onClick={signOut}>↪</button></div></aside>
     <main className="content"><header className="topbar"><div><p className="eyebrow">ARC RAIDERS COMMUNITY NETWORK</p><h2>{tab}</h2></div><div className="user-chip"><span className="online"/> {profile?.username||session.user.email}</div></header>
       {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
-      {tab==='Overview'&&<><section className="hero"><div><p className="eyebrow">WELCOME BACK, RAIDER</p><h1>Stay ready.<br/><em>Know your loot.</em></h1><p>Your hub for blueprint progress, community giveaways and squad coordination.</p><button className="primary" onClick={()=>setTab('Blueprints')}>Continue tracking →</button></div><div className="hero-symbol">R<span>EXCHANGE</span></div></section><div className="stats"><Stat label="Blueprints learned" value={learned.size+' / '+BLUEPRINTS.length} detail={progress+'% collection progress'}/><Stat label="Open listings" value={listings.filter(x=>x.status==='open').length} detail="Community posts"/><Stat label="Active trades" value={activeTrades.length} detail="Requests and accepted trades"/><Stat label="Your reviews" value={reviews.filter(x=>x.reviewee_id===session.user.id).length} detail="Community feedback"/></div><div className="section-heading"><div><p className="eyebrow">QUICK ACCESS</p><h3>Choose your next move</h3></div></div><div className="quick-grid"><Quick title="Blueprint tracker" desc="Mark learned recipes and follow your collection." onClick={()=>setTab('Blueprints')}/><Quick title="Browse exchange" desc="Explore giveaways, fan items and squad posts." onClick={()=>setTab('Exchange')}/><Quick title="Trade desk" desc="Manage requests, listing locks and completions." onClick={()=>setTab('My Trades')}/></div></>}
-      {tab==='Blueprints'&&<><PageIntro title="Blueprint tracker" kicker="ALL 91 IN-GAME BLUEPRINTS" desc="Track all 91 currently catalogued ARC Raiders blueprints across weapons, mods, augments, gun parts, grenades and traps, medical, gadgets and keys. Your progress is saved to your account."/><div className="progress-panel"><b>{learned.size} <small>/ {BLUEPRINTS.length} learned</small></b><span>{progress}%</span><div className="progress"><i style={{width:progress+'%'}}/></div></div><div className="toolbar"><input placeholder="Search blueprints…" value={search} onChange={e=>setSearch(e.target.value)}/><select value={filter} onChange={e=>setFilter(e.target.value)}><option>All</option>{[...new Set(BLUEPRINTS.map(x=>x.category))].map(x=><option key={x}>{x}</option>)}</select></div><div className="blueprint-grid">{filteredBlueprints.map(b=><button key={b.name} onClick={()=>toggleBlueprint(b.name)} className={learned.has(b.name)?'blueprint learned':'blueprint'}><span className="blueprint-art"><i>{b.name.split(/\\s+/).map(w=>w[0]).slice(0,2).join('')}</i>{blueprintImage(b.name)&&<img src={blueprintImage(b.name)} alt={b.name+' ARC Raiders item artwork'} loading="lazy" onError={e=>{e.currentTarget.style.display='none'}}/>}{learned.has(b.name)&&<em>✓</em>}</span><b>{b.name}</b><small>{b.category}</small></button>)}</div></>}
+      {tab==='Overview'&&<><section className="hero"><div><p className="eyebrow">WELCOME BACK, RAIDER</p><h1>Stay ready.<br/><em>Know your loot.</em></h1><p>Your hub for blueprint progress, community giveaways and squad coordination.</p><button className="primary" onClick={()=>setTab('Blueprints')}>Continue tracking →</button></div><div className="hero-symbol">R<span>EXCHANGE</span></div></section><div className="stats"><Stat label="Blueprints learned" value={learnedCount+' / '+BLUEPRINTS.length} detail={progress+'% collection progress'}/><Stat label="Open listings" value={listings.filter(x=>x.status==='open').length} detail="Community posts"/><Stat label="Active trades" value={activeTrades.length} detail="Requests and accepted trades"/><Stat label="Your reviews" value={reviews.filter(x=>x.reviewee_id===session.user.id).length} detail="Community feedback"/></div><div className="section-heading"><div><p className="eyebrow">QUICK ACCESS</p><h3>Choose your next move</h3></div></div><div className="quick-grid"><Quick title="Blueprint tracker" desc="Mark learned recipes and follow your collection." onClick={()=>setTab('Blueprints')}/><Quick title="Browse exchange" desc="Explore giveaways, fan items and squad posts." onClick={()=>setTab('Exchange')}/><Quick title="Trade desk" desc="Manage requests, listing locks and completions." onClick={()=>setTab('My Trades')}/></div></>}
+      {tab==='Blueprints'&&<><PageIntro title="Blueprint tracker" kicker="ALL 91 IN-GAME BLUEPRINTS" desc="Track all 91 currently catalogued ARC Raiders blueprints across weapons, mods, augments, gun parts, grenades and traps, medical, gadgets and keys. Your progress is saved to your account."/><div className="progress-panel"><b>{learnedCount} <small>/ {BLUEPRINTS.length} learned</small></b><span>{progress}%</span><div className="progress"><i style={{width:progress+'%'}}/></div></div>
+      <div className="blueprint-sync-panel">
+        <div className="blueprint-sync-heading"><div><b>In-game progress sync</b><small>Import learned blueprints from your player-authorized ARC Tracker account.</small></div><span>{lastBlueprintSync?'Last sync '+dateText(lastBlueprintSync):'Not synced yet'}</span></div>
+        <form className="blueprint-sync-form" onSubmit={syncBlueprintsFromArcTracker}>
+          <input type="password" autoComplete="off" spellCheck="false" placeholder="ARC Tracker personal key · arc_u1_…" value={arcTrackerUserKey} onChange={e=>setArcTrackerUserKey(e.target.value)} aria-label="ARC Tracker personal API key"/>
+          <button className="primary" disabled={syncingBlueprints||!arcTrackerUserKey.trim()}>{syncingBlueprints?'Syncing…':'Sync learned blueprints'}</button>
+        </form>
+        <small className="sync-disclaimer">Requires an ARC Tracker personal key with <code>blueprints:read</code>. It is sent to the authenticated Supabase function for this request only and is not stored. <a href="https://arctracker.io/developers/docs" target="_blank" rel="noreferrer">API setup guide</a></small>
+        <small className="sync-disclaimer">Steam login alone cannot read blueprint progress. Steam OpenID supplies a SteamID, not a game-progress feed.</small>
+      </div>
+      <div className="blueprint-view-tabs" role="tablist" aria-label="Blueprint list views">
+        <button type="button" className={blueprintView==='all'?'active':''} onClick={()=>setBlueprintView('all')}>All <b>{BLUEPRINTS.length}</b></button>
+        <button type="button" className={blueprintView==='missing'?'active':''} onClick={()=>setBlueprintView('missing')}>Missing <b>{missingCount}</b></button>
+        <button type="button" className={blueprintView==='learned'?'active':''} onClick={()=>setBlueprintView('learned')}>Learned <b>{learnedCount}</b></button>
+      </div><div className="toolbar"><input placeholder="Search blueprints…" value={search} onChange={e=>setSearch(e.target.value)}/><select value={filter} onChange={e=>setFilter(e.target.value)}><option>All</option>{[...new Set(BLUEPRINTS.map(x=>x.category))].map(x=><option key={x}>{x}</option>)}</select></div><div className="blueprint-grid">{visibleBlueprints.map(b=><label key={b.name} className={learned.has(b.name)?'blueprint learned':'blueprint'}><input type="checkbox" className="blueprint-check" checked={learned.has(b.name)} onChange={()=>toggleBlueprint(b.name)} aria-label={'Mark '+b.name+' as learned'}/><span className="blueprint-art"><i>{b.name.split(/\\s+/).map(w=>w[0]).slice(0,2).join('')}</i>{blueprintImage(b.name)&&<img src={blueprintImage(b.name)} alt={b.name+' ARC Raiders blueprint icon'} loading="lazy" onError={e=>{e.currentTarget.style.display='none'}}/>}</span><span className="blueprint-copy"><b className="blueprint-name">{b.name}</b><small>{b.category}</small></span></label>)}</div>{!visibleBlueprints.length&&<Empty text={blueprintView==='missing'?'No missing blueprints in this view. Nice work, Raider.':'No blueprints match your search.'}/>}</>}
       {tab==='Exchange'&&<><PageIntro title="Raider exchange" kicker="COMMUNITY BOARD" desc="Browse community posts and coordinate with other Raiders."/><div className="exchange-layout"><div><div className="toolbar"><input placeholder="Search listings…" value={search} onChange={e=>setSearch(e.target.value)}/><select value={filter} onChange={e=>setFilter(e.target.value)}>{['All','In-game','Real-world','Squad'].map(x=><option key={x}>{x}</option>)}</select></div><div className="listing-grid">{openListings.map(x=><article className="listing-card" key={x.id}><div className="listing-meta">{x.category} · {x.listing_type}<small>{dateText(x.created_at)}</small></div><h3>{x.title}</h3>{x.item_name&&<b>{x.item_name}</b>}<p>{x.description}</p>{x.trade_notes&&<p className="muted">{x.trade_notes}</p>}<div className="listing-footer"><span>by {x.profiles?.username||'Raider'}</span>{x.user_id!==session.user.id&&<button className="primary small" onClick={()=>requestTrade(x.id)}>Contact owner</button>}</div></article>)}{!openListings.length&&<Empty text="No matching community listings yet."/>}</div></div><form className="panel post-form" onSubmit={publishListing}><p className="eyebrow">CREATE A POST</p><h3>Post to the exchange</h3><label>Title<input required maxLength="100" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><div className="two"><label>Category<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value})}><option>Real-world</option><option>In-game</option><option>Squad</option></select></label><label>Type<select value={draft.listing_type} onChange={e=>setDraft({...draft,listing_type:e.target.value})}><option>Offering</option><option>Looking for</option><option>Looking for players</option></select></label></div><label>Item / subject<input maxLength="80" value={draft.item_name} onChange={e=>setDraft({...draft,item_name:e.target.value})}/></label><label>Description<textarea required minLength="10" maxLength="1500" rows="4" value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label><label>Notes (optional)<textarea rows="2" maxLength="700" value={draft.trade_notes} onChange={e=>setDraft({...draft,trade_notes:e.target.value})}/></label><p className="tiny">In-game posts are only for free giveaways and co-op. Never offer or request anything of value for in-game items or accounts. Real-world posts are for legitimate fan items only; no payments or escrow are processed here.</p><button className="primary full" disabled={busy}>Publish listing</button></form></div></>}
       {tab==='My Trades'&&<><PageIntro title="Your trades" kicker="TRADE DESK" desc="Accepting a request locks its listing until completion or cancellation."/><div className="trade-list">{trades.map(t=><div className="trade-card" key={t.id}><div><b>{t.listings?.title||'Community trade'}</b><p>{t.owner_id===session.user.id?'Incoming request':'Outgoing request'} · {dateText(t.created_at)}</p></div><span className={'status '+t.status}>{t.status}</span><div className="actions">{t.status==='pending'&&t.owner_id===session.user.id&&<><button className="primary small" onClick={()=>tradeAction(t.id,'accepted')}>Accept & lock</button><button className="secondary small" onClick={()=>tradeAction(t.id,'declined')}>Decline</button></>}{t.status==='pending'&&t.requester_id===session.user.id&&<button className="secondary small" onClick={()=>tradeAction(t.id,'cancelled')}>Cancel</button>}{t.status==='accepted'&&<><button className="secondary small" onClick={()=>{setSelectedTrade(t.id);setTab('Messages')}}>Message</button><button className="primary small" onClick={()=>tradeAction(t.id,'completed')}>Mark completed</button><button className="secondary small" onClick={()=>tradeAction(t.id,'cancelled')}>Cancel</button></>}</div></div>)}{!trades.length&&<Empty text="No trade requests yet. Browse the exchange to get started."/>}</div></>}
       {tab==='Messages'&&<><PageIntro title="Trade messages" kicker="PRIVATE CHAT" desc="Conversations are limited to the two participants of each trade."/><div className="messages-layout"><div className="thread-list">{activeTrades.map(t=><button className={currentTrade?.id===t.id?'thread active':'thread'} key={t.id} onClick={()=>setSelectedTrade(t.id)}><b>{t.listings?.title||'Community trade'}</b><small>{t.status} · {t.id.slice(0,8)}</small></button>)}{!activeTrades.length&&<p className="muted">No active trade conversations.</p>}</div><div className="panel chat">{currentTrade?<><div className="chat-head"><b>{currentTrade.listings?.title||'Trade conversation'}</b><small>{currentTrade.status}</small></div><div className="chat-body">{messages.filter(m=>m.trade_id===currentTrade.id).map(m=><div className={m.sender_id===session.user.id?'bubble mine':'bubble'} key={m.id}><small>{m.profiles?.username||'Raider'} · {dateText(m.created_at)}</small><p>{m.body}</p></div>)}</div><form className="chat-send" onSubmit={sendMessage}><input placeholder="Write a message…" value={messageDraft} onChange={e=>setMessageDraft(e.target.value)}/><button className="primary" disabled={busy||!messageDraft.trim()}>Send</button></form></>:<Empty text="Choose an active trade to open its conversation."/>}</div></div></>}

@@ -1,6 +1,6 @@
 // Current ARC Raiders blueprint checklist: 91 entries in eight groups.
 // Names and counts cross-checked against the ARC Raiders Wiki's 91-page Blueprint category and current 91-item catalogues.
-// Matched item artwork is shown where available; otherwise the card displays a permanent initials fallback.
+// Only ARC Raiders blueprint-card artwork (*_blueprint.png) is used; missing artwork uses an initials fallback.
 export const BLUEPRINTS = [
   // Weapons: 19
   { name: "Anvil", category: "Weapons" },
@@ -145,7 +145,6 @@ export const BLUEPRINT_IMAGES = {
   "Stable Stock III": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/stable_stock_iii_blueprint.png",
   "Vertical Grip II": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/vertical_grip_ii_blueprint.png",
   "Vertical Grip III": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/vertical_grip_iii_blueprint.png",
-  "Tactical Mk. 3 (Healing)": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/tactical_mk_3_healing.png",
   "Complex Gun Parts": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/complex_gun_parts_blueprint.png",
   "Heavy Gun Parts": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/heavy_gun_parts_blueprint.png",
   "Light Gun Parts": "https://raw.githubusercontent.com/RaidTheory/arcraiders-data/main/images/items/light_gun_parts_blueprint.png",
