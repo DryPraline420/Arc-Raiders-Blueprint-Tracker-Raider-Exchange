@@ -1,49 +1,52 @@
-# Raider Exchange
+# ARC Raiders ExchangeVault
 
-ARC Raiders community project: blueprint tracking, giveaway/squad posts, trades, private trade chat, reviews and moderation.
+ARC Raiders ExchangeVault is an independent community platform for blueprint tracking, free in-game giveaways/co-op, squad posts, real-world fan-item listings, trade requests, private trade chat, reviews, reputation and moderation.
 
-## Deploy on Vercel
-1. In Supabase SQL Editor, run `supabase/schema.sql`.
-2. In Supabase Authentication → URL Configuration, set the Site URL to your Vercel domain and add that domain to Redirect URLs.
-3. In Vercel → Settings → Environment Variables, set:
-   - `VITE_SUPABASE_URL`: Project URL
-   - `VITE_SUPABASE_ANON_KEY`: public anon/publishable key
-4. Redeploy the latest GitHub commit. Framework Vite, build command `npm run build`, output folder `dist`, root directory `.`.
-5. Register your account, edit the email placeholder in `supabase/promote-admin.sql`, and run it in Supabase SQL Editor to grant your own account administrator access.
+## One-time Supabase setup — one SQL file only
 
-## Local development
-Copy `.env.example` to `.env.local`, fill in the two public Supabase values, then run `npm install`, `npm run dev`.
+1. Open `supabase/setup.sql` in GitHub.
+2. Replace `YOUR_OWNER_EMAIL@example.com` in the owner-email setting near the top with the email address you will use for the ExchangeVault owner account.
+3. Open Supabase → SQL Editor, paste the complete file and run it once. It creates or repairs all required tables, account policies, trade-locking functions and indexes, preserves existing records, and migrates corrected blueprint names.
+4. The script promotes the matching existing owner account to admin. If that email registers later, the signup trigger grants the admin role automatically. No second SQL file is needed.
+
+## Connect Vercel
+
+In Vercel → Project Settings → Environment Variables, set these for Production (and Preview if needed):
+- `VITE_SUPABASE_URL`: Supabase Project URL.
+- `VITE_SUPABASE_ANON_KEY`: public anon key, or use `VITE_SUPABASE_PUBLISHABLE_KEY` for a current publishable key.
+
+Never put the Supabase service-role or secret key in a `VITE_` variable. Redeploy after changing environment variables. Use Vite, build command `npm run build`, output directory `dist`.
+
+In Supabase Authentication → URL Configuration, set the Site URL to your Vercel domain and add the production domain to Redirect URLs.
+
+## How saved data follows the player
+
+Supabase is the shared source of truth, keyed to each signed-in account:
+- Blueprints: `blueprint_progress.user_id`.
+- Listings: `listings.user_id`.
+- Trades: `trades.owner_id` and `trades.requester_id`.
+- Messages: linked to trade IDs and the signed-in sender.
+- Reviews and reputation: linked to participant account IDs.
+- Reports and profiles: linked to the same auth account.
+
+Players sign in with the same account on another browser or device and ExchangeVault restores their profile, blueprints, listings, trades, messages, reviews and reputation. Use **Refresh data** to reload all workspace sections.
+
+Blueprint progress also has **Save progress (.json)** and **Load progress (.json)** as an optional portable checklist backup. JSON is a manual backup/restore option; cloud account saving remains automatic. There is no ARC Tracker key or sync option.
 
 ## Included
-- Account sign up / sign in through Supabase Auth
-- 91-entry blueprint tracker with cloud-saved progress
-- Community exchange: free in-game giveaways, fan-item posts and squad recruitment
-- Trade requests, accept / decline / cancel / complete and listing locks
-- Participant-only trade messages
-- Completed-trade reviews and reputation
-- Reports and administrator moderation
-- Profile settings
 
-## Important boundaries
-In-game posts are for free giveaways and co-op coordination only. Do not trade in-game items or accounts for money, goods, services or anything of value. Real-world posts are for legitimate fan items only; the site does not collect payments, provide escrow or arrange shipping. It does not connect to Steam/Embark, read inventory or transfer in-game items.
+- 91-entry blueprint catalogue with reversible learned highlights, Missing/Learned views, categories, search, sort and bulk actions.
+- Automatic account-backed progress saving and JSON backup/restore.
+- ExchangeVault community board for in-game free giveaways/co-op, legitimate real-world fan items and squad recruitment.
+- Trade requests, accept/decline/cancel/complete workflows, listing locks and private trade messages.
+- Completed-trade reviews, one-time +1 reputation, reports and admin moderation.
+- Nine theme presets, font options, custom backgrounds and appearance controls.
+- Discord community: https://discord.gg/cnEuFMJDqW
 
-Review Terms and Privacy with your own legal adviser before operating a public service. The app is a community tool, not affiliated with Embark Studios.
+## Local development
 
+Copy `.env.example` to `.env.local`, add your public Supabase URL and anon/publishable key, then run `npm install` and `npm run dev`.
 
-## Blueprint catalogue
-The tracker contains all 91 current ARC Raiders blueprints in eight groups: 19 weapons, 25 weapon mods, 8 augments, 4 gun parts, 20 grenades and traps, 3 medical items, 11 gadgets and 1 key. The production build verifies the total, uniqueness and each category count.
-After deploying the 91-item catalogue, run `supabase/blueprints-91-migration.sql` once to preserve learned progress for older names corrected in the updated list.
+## Safety boundaries
 
-
-## Blueprint sync
-The Blueprints page has All, Missing and Learned views, a checkbox for every blueprint and optional player-authorized ARC Tracker sync. See [DEPLOY-BLUEPRINT-SYNC.md](DEPLOY-BLUEPRINT-SYNC.md) for setup.
-
-
-## Blueprint cloud saving
-Blueprint checkboxes are saved per signed-in user in `public.blueprint_progress`. The app reads progress on sign-in and upserts each checkbox change immediately, so progress persists after closing the browser and returns on another device after signing into the same account. If an existing Supabase project was provisioned before this table/policy was installed, run `supabase/blueprint-progress-cloud-save.sql` once in the SQL Editor.
-
-## Theme workbench
-The Settings tab follows the supplied Raider Blueprint Tracker reference. It provides nine presets, nine font choices, editable background/panel/border/accent/text colors, panel opacity, corner radius, 1–4 blueprint columns, three card sizes, game-art/custom image URL or upload backgrounds, glow control, and theme import/export. Appearance is saved locally in the current browser.
-
-## Credits and community
-The Credits tab lists `jwt-cxtxms` and `jimmywangtang`. The Discord banner uses the invite supplied by the project owner.
+In-game posts are only for free giveaways and co-op; never exchange in-game items or accounts for money, goods, services or anything of value. Real-world posts are for legitimate fan items only. ExchangeVault does not process payments, provide escrow or arrange shipping. This independent fan project is not affiliated with Embark Studios.
