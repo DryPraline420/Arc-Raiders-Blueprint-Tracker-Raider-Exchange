@@ -10,23 +10,42 @@ const blueprintImage = name => BLUEPRINT_IMAGES[name] || ''
 const dateText = value => value ? new Date(value).toLocaleString() : ''
 const errText = e => e?.message || 'Something went wrong. Please try again.'
 
+function normalizeArcTrackerUserKey(value) {
+  return String(value ?? '').trim().replace(/^Bearer\\s+/i,'').replace(/^["']|["']$/g,'').replace(/[\\s\\u200B-\\u200D\\uFEFF]/g,'')
+}
+async function syncErrorMessage(error) {
+  const response=error?.context
+  let payload=null
+  const status=response?.status||error?.status||0
+  if(response&&typeof response.clone==='function'){try{payload=await response.clone().json()}catch{}}
+  const message=payload?.error?.message||payload?.error||payload?.message
+  if(status===404)return 'The sync-arctracker Supabase Edge Function is not deployed yet. The administrator must deploy it to this Supabase project.'
+  if(status===401)return message||'ARC Tracker rejected the key. Use your personal arc_u1_ key, not the app arc_k1_ key.'
+  if(status===403)return message||'Your ARC Tracker personal key needs the blueprints:read permission.'
+  if(status===429)return message||'ARC Tracker rate limit reached. Wait a little, then sync again.'
+  if(status===503)return message||'The sync service is not configured. The administrator must set ARC_TRACKER_APP_KEY in Supabase Edge Function secrets.'
+  if(message)return String(message)
+  if(error?.name==='FunctionsFetchError')return 'Could not reach the Raider Exchange sync service. Check your connection and try again.'
+  return error?.message||'Blueprint sync failed. Please try again.'
+}
 function normalizeBlueprintName(value) {
   return String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g,'')
 }
 function extractLearnedBlueprintNames(payload) {
   const canonical=new Map(BLUEPRINTS.map(item=>[normalizeBlueprintName(item.name),item.name]))
   const found=new Set()
-  const listKeys=new Set(['learned','learnedblueprints','blueprintslearned','knownblueprints','unlockedblueprints','ownedblueprints'])
-  const nameKeys=['name','blueprint_name','blueprintName','item_name','itemName','title']
+  const learnedKeys=new Set(['learned','learnedblueprints','blueprintslearned','knownblueprints','unlockedblueprints','ownedblueprints','blueprints','items','results','records'])
+  const missingKeys=new Set(['missing','unlearned','notlearned','locked','incomplete'])
+  const nameKeys=['name','blueprint_name','blueprintName','item_name','itemName','title','blueprint']
   const flagKeys=['learned','is_learned','isLearned','unlocked','is_unlocked','isUnlocked','known','discovered','owned','has_blueprint','hasBlueprint']
   const positive=new Set(['learned','unlocked','known','discovered','owned','complete','completed','true'])
   const negative=new Set(['missing','unknown','locked','not_learned','false','incomplete'])
-  const add=value=>{const match=canonical.get(normalizeBlueprintName(value));if(match)found.add(match)}
-  function walk(node,key='',learnedContext=false,depth=0){
+  const add=value=>{if(typeof value!=='string')return;const name=canonical.get(normalizeBlueprintName(value));if(name)found.add(name)}
+  function visit(node,key='learned',learnedContext=true,depth=0){
     if(node==null||depth>30)return
     if(Array.isArray(node)){
-      const isLearnedList=learnedContext||listKeys.has(normalizeBlueprintName(key))
-      for(const item of node){if(typeof item==='string'){if(isLearnedList)add(item)}else walk(item,key,isLearnedList,depth+1)}
+      const inLearned=missingKeys.has(normalizeBlueprintName(key))?false:(learnedContext||learnedKeys.has(normalizeBlueprintName(key)))
+      for(const item of node){if(typeof item==='string'){if(inLearned)add(item)}else visit(item,key,inLearned,depth+1)}
       return
     }
     if(typeof node!=='object')return
@@ -34,14 +53,19 @@ function extractLearnedBlueprintNames(payload) {
     const explicit=flagKeys.map(k=>node[k]).find(v=>v!==undefined&&v!==null)
     const status=String(node.status??node.state??'').toLowerCase()
     const learnedAt=node.learned_at??node.learnedAt??node.unlocked_at??node.unlockedAt
-    if(name&&(flagKeys.some(k=>node[k]===true)||Boolean(learnedAt)||positive.has(status)||(learnedContext&&explicit===undefined&&!negative.has(status))))add(name)
+    const no=negative.has(status)||flagKeys.some(k=>node[k]===false)
+    const yes=flagKeys.some(k=>node[k]===true)||Boolean(learnedAt)||positive.has(status)
+    if(name&&!no&&(yes||(learnedContext&&explicit===undefined)))add(name)
     for(const [childKey,value] of Object.entries(node)){
-      const normalized=normalizeBlueprintName(childKey),direct=canonical.get(normalized)
-      if(direct&&(value===true||value===1||value==='true'||(value&&typeof value==='object'&&(value.learned===true||value.is_learned===true))))add(direct)
-      else walk(value,childKey,learnedContext||listKeys.has(normalized),depth+1)
+      const normalized=normalizeBlueprintName(childKey)
+      if(missingKeys.has(normalized)){visit(value,childKey,false,depth+1);continue}
+      const direct=canonical.get(normalized)
+      if(direct&&(value===true||value===1||value==='true'||(value&&typeof value==='object'&&(value.learned===true||value.is_learned===true))))found.add(direct)
+      else visit(value,childKey,learnedContext||learnedKeys.has(normalized),depth+1)
     }
   }
-  walk(payload)
+  // The Edge Function requests filter=learned, so list entries without flags are learned.
+  visit(payload,'learned',true)
   return [...found]
 }
 
@@ -68,6 +92,7 @@ export default function App() {
   const [blueprintView,setBlueprintView] = useState('all')
   const [arcTrackerUserKey,setArcTrackerUserKey] = useState('')
   const [syncingBlueprints,setSyncingBlueprints] = useState(false)
+  const [reloadingBlueprints,setReloadingBlueprints] = useState(false)
   const [lastBlueprintSync,setLastBlueprintSync] = useState(()=>{try{return localStorage.getItem('raider-arc-sync-at')||''}catch{return ''}})
   const [repSearch,setRepSearch] = useState('')
   const [repMatches,setRepMatches] = useState([])
@@ -193,60 +218,104 @@ export default function App() {
       }
     })
   }
-  async function toggleBlueprint(name) {
-    if (!session?.user || !supabase) {
-      setNotice('Sign in to save blueprint progress to your Raider account.')
-      return
-    }
-    const nextLearned = !learned.has(name)
-    const savedRow = {
-      user_id: session.user.id,
-      blueprint_name: name,
-      learned: nextLearned,
-      updated_at: new Date().toISOString()
-    }
-    const previousRows = blueprints
-    setBlueprints(current=>[...current.filter(row=>row.blueprint_name!==name),savedRow])
-    setBusy(true)
-    setNotice('')
+  async function reloadCloudBlueprints() {
+    if(!session?.user||!supabase){setNotice('Sign in to reload cloud blueprint progress.');return}
+    setReloadingBlueprints(true);setNotice('')
     try {
-      const {error} = await supabase.from('blueprint_progress')
-        .upsert(savedRow,{onConflict:'user_id,blueprint_name'})
-      if (error) throw error
-      setNotice(nextLearned
-        ? name+' marked learned and saved to your Raider account.'
-        : name+' marked missing and saved to your Raider account.')
-    } catch (error) {
-      setBlueprints(previousRows)
-      setNotice(errText(error))
-    } finally {
-      setBusy(false)
-    }
+      const {data,error}=await supabase.from('blueprint_progress').select('*')
+        .eq('user_id',session.user.id).order('updated_at',{ascending:false})
+      if(error) {
+        if(error.code==='42P01'||error.code==='PGRST205')throw new Error('Cloud progress table is missing. Run supabase/blueprint-progress-cloud-save.sql in the Supabase SQL Editor.')
+        throw error
+      }
+      setBlueprints(data||[])
+      const total=BLUEPRINTS.filter(item=>(data||[]).some(row=>row.blueprint_name===item.name&&row.learned)).length
+      setNotice('Cloud progress reloaded successfully: '+total+' of '+BLUEPRINTS.length+' learned.')
+    } catch(error) {
+      setNotice(error?.message||'Could not reload cloud blueprint progress.')
+    } finally {setReloadingBlueprints(false)}
+  }
+
+  async function reloadCloudBlueprints() {
+    if(!session?.user||!supabase){setNotice('Sign in to reload cloud blueprint progress.');return}
+    setReloadingBlueprints(true);setNotice('')
+    try {
+      const {data,error}=await supabase.from('blueprint_progress').select('*')
+        .eq('user_id',session.user.id).order('updated_at',{ascending:false})
+      if(error) {
+        if(error.code==='42P01'||error.code==='PGRST205')throw new Error('Cloud progress table is missing. Run supabase/blueprint-progress-cloud-save.sql in the Supabase SQL Editor.')
+        throw error
+      }
+      setBlueprints(data||[])
+      const total=BLUEPRINTS.filter(item=>(data||[]).some(row=>row.blueprint_name===item.name&&row.learned)).length
+      setNotice('Cloud progress reloaded successfully: '+total+' of '+BLUEPRINTS.length+' learned.')
+    } catch(error) {
+      setNotice(error?.message||'Could not reload cloud blueprint progress.')
+    } finally {setReloadingBlueprints(false)}
+  }
+
+  async function toggleBlueprint(name) {
+    if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your Raider account.');return}
+    const nextLearned=!learned.has(name)
+    const row={user_id:session.user.id,blueprint_name:name,learned:nextLearned,updated_at:new Date().toISOString()}
+    const previous=blueprints
+    setBlueprints(current=>[...current.filter(item=>item.blueprint_name!==name),row])
+    setBusy(true);setNotice('')
+    try {
+      const {error}=await supabase.from('blueprint_progress').upsert(row,{onConflict:'user_id,blueprint_name'})
+      if(error) {
+        if(error.code==='42P01'||error.code==='PGRST205')throw new Error('Cloud saving is not configured. Run supabase/blueprint-progress-cloud-save.sql in Supabase SQL Editor.')
+        throw error
+      }
+      setNotice(nextLearned?name+' marked learned and saved to your account.':name+' unmarked and saved to your account.')
+    } catch(error) {
+      setBlueprints(previous)
+      setNotice(error?.message||'Could not save this blueprint.')
+    } finally {setBusy(false)}
   }
 
   async function syncBlueprintsFromArcTracker(e) {
     e.preventDefault()
-    const userKey=arcTrackerUserKey.trim()
-    if(!userKey.startsWith('arc_u1_')){setNotice('Enter an ARC Tracker personal key beginning with arc_u1_.');return}
-    setSyncingBlueprints(true);setNotice('')
-    try{
+    const userKey=normalizeArcTrackerUserKey(arcTrackerUserKey)
+    setNotice('')
+    if(!session?.user||!supabase){setNotice('Sign in to Raider Exchange before syncing.');return}
+    if(!userKey.startsWith('arc_u1_')) {
+      setNotice(userKey.startsWith('arc_k1_')
+        ? 'That is the ARC Tracker app key (arc_k1_). Enter your personal user key (arc_u1_) here. Keep the app key only in Supabase Edge Function secrets.'
+        : 'This is not an ARC Tracker personal key. Create a key in ARC Tracker → Settings → Developer Access. A personal key starts with arc_u1_.')
+      return
+    }
+    if(userKey.length<16||/[^\\x21-\\x7E]/.test(userKey)){setNotice('The key looks incomplete. Paste the full arc_u1_ personal key without spaces or quotes.');return}
+    setSyncingBlueprints(true)
+    try {
       const {data,error}=await supabase.functions.invoke('sync-arctracker',{body:{userKey}})
-      if(error)throw error
-      const names=extractLearnedBlueprintNames(data?.result??data?.data??data)
-      if(!names.length)throw new Error('No learned blueprint names were recognized. Check that the key has the blueprints:read scope.')
-      const rows=names.map(blueprint_name=>({user_id:session.user.id,blueprint_name,learned:true,updated_at:new Date().toISOString()}))
+      if(error)throw new Error(await syncErrorMessage(error))
+      if(data?.error)throw new Error(typeof data.error==='string'?data.error:(data.error.message||'ARC Tracker sync failed.'))
+      const payload=data?.result??data?.data??data
+      const names=extractLearnedBlueprintNames(payload)
+      if(!names.length)throw new Error('ARC Tracker responded, but no learned names matched the 91-item tracker. Check that the key has blueprints:read permission and that this ARC Tracker account has learned blueprints.')
+      const now=new Date().toISOString()
+      const rows=names.map(blueprint_name=>({user_id:session.user.id,blueprint_name,learned:true,updated_at:now}))
       const {error:saveError}=await supabase.from('blueprint_progress').upsert(rows,{onConflict:'user_id,blueprint_name'})
-      if(saveError)throw saveError
-      await refresh(session.user)
+      if(saveError) {
+        if(saveError.code==='42P01'||saveError.code==='PGRST205')throw new Error('ARC Tracker returned progress, but cloud saving is not installed. Run supabase/blueprint-progress-cloud-save.sql in Supabase SQL Editor.')
+        throw saveError
+      }
+      // Merge returned records locally; no marketplace refresh is needed for this action.
+      setBlueprints(current=>{
+        const merged=new Map(current.map(row=>[row.blueprint_name,row]))
+        for(const row of rows)merged.set(row.blueprint_name,row)
+        return [...merged.values()]
+      })
       const syncedAt=new Date().toISOString()
       setLastBlueprintSync(syncedAt)
       try{localStorage.setItem('raider-arc-sync-at',syncedAt)}catch{}
       setArcTrackerUserKey('')
-      setNotice('Synced '+names.length+' learned blueprints. Existing manual progress was merged, not overwritten.')
-    }catch(error){setNotice(errText(error))}
-    finally{setSyncingBlueprints(false)}
-  }
-  async function publishListing(e) {
+      setNotice('ARC Tracker sync complete: '+names.length+' learned blueprints imported and saved.')
+    } catch(error) {
+      setNotice(error?.message||'ARC Tracker sync failed. Please try again.')
+    } finally {setSyncingBlueprints(false)}
+  }async function publishListing(e) {
     e.preventDefault()
     await perform(async()=>{
       const {error}=await supabase.from('listings').insert({...draft,user_id:session.user.id})
@@ -392,11 +461,11 @@ export default function App() {
     <main className="content"><header className="topbar"><div><p className="eyebrow">ARC RAIDERS COMMUNITY NETWORK</p><h2>{tab}</h2></div><div className="user-chip"><span className="online"/> {profile?.username||session.user.email}</div></header>
       {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
       {tab==='Overview'&&<><section className="hero"><div><p className="eyebrow">WELCOME BACK, RAIDER</p><h1>Stay ready.<br/><em>Know your loot.</em></h1><p>Your hub for blueprint progress, community giveaways and squad coordination.</p><button className="primary" onClick={()=>setTab('Blueprints')}>Continue tracking →</button></div><div className="hero-symbol">R<span>EXCHANGE</span></div></section><div className="stats"><Stat label="Blueprints learned" value={learnedCount+' / '+BLUEPRINTS.length} detail={progress+'% collection progress'}/><Stat label="Open listings" value={listings.filter(x=>x.status==='open').length} detail="Community posts"/><Stat label="Active trades" value={activeTrades.length} detail="Requests and accepted trades"/><Stat label="Your reviews" value={reviews.filter(x=>x.reviewee_id===session.user.id).length} detail="Community feedback"/></div><div className="section-heading"><div><p className="eyebrow">QUICK ACCESS</p><h3>Choose your next move</h3></div></div><div className="quick-grid"><Quick title="Blueprint tracker" desc="Mark learned recipes and follow your collection." onClick={()=>setTab('Blueprints')}/><Quick title="Browse exchange" desc="Explore giveaways, fan items and squad posts." onClick={()=>setTab('Exchange')}/><Quick title="Trade desk" desc="Manage requests, listing locks and completions." onClick={()=>setTab('My Trades')}/></div></>}
-      {tab==='Blueprints'&&<><PageIntro title="Blueprint tracker" kicker="ALL 91 IN-GAME BLUEPRINTS" desc="Track all 91 currently catalogued ARC Raiders blueprints across weapons, mods, augments, gun parts, grenades and traps, medical, gadgets and keys. Your progress is saved to your account."/><div className="progress-panel"><b>{learnedCount} <small>/ {BLUEPRINTS.length} learned</small></b><span>{progress}%</span><div className="progress"><i style={{width:progress+'%'}}/></div><div className="blueprint-cloud-status"><span>Progress auto-saves to your Raider account and is restored after sign-in, browser restarts and device changes.</span><button type="button" className="secondary small" onClick={()=>refresh(session.user).then(()=>setNotice('Cloud blueprint progress refreshed.')).catch(error=>setNotice(errText(error)))}>Reload cloud progress</button></div></div>
+      {tab==='Blueprints'&&<><PageIntro title="Blueprint tracker" kicker="ALL 91 IN-GAME BLUEPRINTS" desc="Track all 91 currently catalogued ARC Raiders blueprints across weapons, mods, augments, gun parts, grenades and traps, medical, gadgets and keys. Your progress is saved to your account."/><div className="progress-panel"><b>{learnedCount} <small>/ {BLUEPRINTS.length} learned</small></b><span>{progress}%</span><div className="progress"><i style={{width:progress+'%'}}/></div><div className="blueprint-cloud-status"><span>Progress auto-saves to your Raider account and is restored after sign-in, browser restarts and device changes.</span><button type="button" className="secondary small" onClick={reloadCloudBlueprints} disabled={reloadingBlueprints}>{reloadingBlueprints?'Reloading…':'Reload cloud progress'}</button></div></div>
       <div className="blueprint-sync-panel">
         <div className="blueprint-sync-heading"><div><b>In-game progress sync</b><small>Import learned blueprints from your player-authorized ARC Tracker account.</small></div><span>{lastBlueprintSync?'Last sync '+dateText(lastBlueprintSync):'Not synced yet'}</span></div>
         <form className="blueprint-sync-form" onSubmit={syncBlueprintsFromArcTracker}>
-          <input type="password" autoComplete="off" spellCheck="false" placeholder="ARC Tracker personal key · arc_u1_…" value={arcTrackerUserKey} onChange={e=>setArcTrackerUserKey(e.target.value)} aria-label="ARC Tracker personal API key"/>
+          <input type="password" autoComplete="off" spellCheck="false" placeholder="Personal key · arc_u1_… (not the arc_k1_ app key)" value={arcTrackerUserKey} onChange={e=>setArcTrackerUserKey(e.target.value)} aria-label="ARC Tracker personal API key"/>
           <button className="primary" disabled={syncingBlueprints||!arcTrackerUserKey.trim()}>{syncingBlueprints?'Syncing…':'Sync learned blueprints'}</button>
         </form>
         <small className="sync-disclaimer">Requires an ARC Tracker personal key with <code>blueprints:read</code>. It is sent to the authenticated Supabase function for this request only and is not stored. <a href="https://arctracker.io/developers/docs" target="_blank" rel="noreferrer">API setup guide</a></small>
