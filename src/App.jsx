@@ -8,6 +8,7 @@ const NAV_ICONS = {Overview:'⌂',Blueprints:'▤',Exchange:'⇄','My Trades':'�
 const blueprintImage = name => BLUEPRINT_IMAGES[name] || ''
 const BLUEPRINT_WEAPON_NAMES = new Set(['Anvil','Aphelion','Bantam','Bettina','Bobcat','Burletta','Canto','Dolabra','Equalizer','Hullcracker','Il Toro','Jupiter','Osprey','Rascal','Stiletto','Tempest','Torrente','Venator','Vulcano'])
 const BLUEPRINT_WEAPON_NO_ROMAN = new Set(['Aphelion','Dolabra','Equalizer','Jupiter','Vulcano'])
+const BLUEPRINT_ENTRY_NUMBERS = new Map([...BLUEPRINTS].sort((a,b)=>a.name.localeCompare(b.name)).map((item,index)=>[item.name,index+1]))
 const BLUEPRINT_CATEGORY_ICONS = {
   'Weapons':'⚔','Weapon Mods':'⌁','Augments':'◈','Gun Parts':'⬡',
   'Grenades & Traps':'✹','Medical':'✚','Gadgets':'⌖','Keys':'⚿'
@@ -429,7 +430,7 @@ export default function App() {
           value&&typeof value==='object'?(value.blueprint_name||value.name||value.title||''):''
         if(typeof raw==='string'&&BLUEPRINTS.some(item=>item.name===raw)){names.add(raw);continue}
         const numeric=String(raw||value)
-        if(/^\\d+$/.test(numeric)){
+        if(/^\d+$/.test(numeric)){
           const item=alphabetical[Number(numeric)-1]
           if(item)names.add(item.name)
         }
@@ -731,7 +732,7 @@ export default function App() {
             const done=learned.has(item.name)
             return <button type="button" key={item.name} className={'bp-card'+(done?' done':'')} onClick={()=>handleBlueprintCardClick(item.name)} aria-pressed={done} aria-label={(done?'Unmark ':'Mark ')+item.name+(done?' as missing':' as learned')}>
               <BlueprintArtwork blueprint={item}/>
-              <span className="bp-card-info"><strong className="bp-card-name">{item.name}</strong><small>{item.category.toUpperCase()} · ENTRY {String(BLUEPRINTS.indexOf(item)+1).padStart(2,'0')}</small></span>
+              <span className="bp-card-info"><strong className="bp-card-name">{item.name}</strong><small>{item.category.toUpperCase()} · ENTRY {String(BLUEPRINT_ENTRY_NUMBERS.get(item.name)).padStart(2,'0')}</small></span>
               <span className="bp-check" aria-hidden="true">{done?'✓':''}</span>
             </button>
           })}
