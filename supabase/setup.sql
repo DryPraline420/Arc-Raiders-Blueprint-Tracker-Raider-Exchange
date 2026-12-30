@@ -317,6 +317,61 @@ create table if not exists public.trades (
 );
 create unique index if not exists one_open_trade_per_listing on public.trades(listing_id) where status in ('pending','accepted');
 
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  trade_id uuid not null references public.trades(id) on delete cascade,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  trade_id uuid not null references public.trades(id) on delete cascade,
+  reviewer_id uuid not null references public.profiles(id) on delete cascade,
+  reviewee_id uuid not null references public.profiles(id) on delete cascade,
+  rating integer not null check (rating between 1 and 5),
+  comment text not null default '' check (char_length(comment) <= 1000),
+  created_at timestamptz not null default now(),
+  unique(trade_id,reviewer_id),
+  check(reviewer_id <> reviewee_id)
+);
+
+create table if not exists public.reports (
+  id uuid primary key default gen_random_uuid(),
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  listing_id uuid references public.listings(id) on delete set null,
+  reason text not null,
+  details text not null check (char_length(details) between 10 and 1500),
+  status text not null default 'open' check(status in ('open','reviewed','dismissed')),
+  created_at timestamptz not null default now()
+);
+
+-- The first schema used reviewing/resolved; the current UI uses reviewed.
+do $exchangevault_reports_status_migration$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid='public.reports'::regclass
+      and contype='c' and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format('alter table public.reports drop constraint %I',c.conname);
+  end loop;
+  update public.reports
+  set status=case
+    when status in ('reviewing','resolved') then 'reviewed'
+    when status in ('open','reviewed','dismissed') then status
+    else 'open'
+  end;
+  alter table public.reports
+    drop constraint if exists reports_status_exchangevault_check;
+  alter table public.reports
+    add constraint reports_status_exchangevault_check
+    check (status in ('open','reviewed','dismissed'));
+end;
+$exchangevault_reports_status_migration$;
+
 -- Import existing trades and messages from the original Raider Exchange schema.
 -- An older deployment allowed multiple active requests for one listing; retain the
 -- oldest accepted/requested record as active and mark any extras declined.
@@ -386,61 +441,6 @@ begin
   end if;
 end;
 $exchangevault_reviews_fk_migration$;
-
-create table if not exists public.messages (
-  id uuid primary key default gen_random_uuid(),
-  trade_id uuid not null references public.trades(id) on delete cascade,
-  sender_id uuid not null references public.profiles(id) on delete cascade,
-  body text not null check (char_length(body) between 1 and 4000),
-  created_at timestamptz not null default now()
-);
-
-create table if not exists public.reviews (
-  id uuid primary key default gen_random_uuid(),
-  trade_id uuid not null references public.trades(id) on delete cascade,
-  reviewer_id uuid not null references public.profiles(id) on delete cascade,
-  reviewee_id uuid not null references public.profiles(id) on delete cascade,
-  rating integer not null check (rating between 1 and 5),
-  comment text not null default '' check (char_length(comment) <= 1000),
-  created_at timestamptz not null default now(),
-  unique(trade_id,reviewer_id),
-  check(reviewer_id <> reviewee_id)
-);
-
-create table if not exists public.reports (
-  id uuid primary key default gen_random_uuid(),
-  reporter_id uuid not null references public.profiles(id) on delete cascade,
-  listing_id uuid references public.listings(id) on delete set null,
-  reason text not null,
-  details text not null check (char_length(details) between 10 and 1500),
-  status text not null default 'open' check(status in ('open','reviewed','dismissed')),
-  created_at timestamptz not null default now()
-);
-
--- The first schema used reviewing/resolved; the current UI uses reviewed.
-do $exchangevault_reports_status_migration$
-declare c record;
-begin
-  for c in
-    select conname from pg_constraint
-    where conrelid='public.reports'::regclass
-      and contype='c' and pg_get_constraintdef(oid) ilike '%status%'
-  loop
-    execute format('alter table public.reports drop constraint %I',c.conname);
-  end loop;
-  update public.reports
-  set status=case
-    when status in ('reviewing','resolved') then 'reviewed'
-    when status in ('open','reviewed','dismissed') then status
-    else 'open'
-  end;
-  alter table public.reports
-    drop constraint if exists reports_status_exchangevault_check;
-  alter table public.reports
-    add constraint reports_status_exchangevault_check
-    check (status in ('open','reviewed','dismissed'));
-end;
-$exchangevault_reports_status_migration$;
 
 alter table public.profiles enable row level security;
 alter table public.blueprint_progress enable row level security;
