@@ -33,3 +33,7 @@ Review Terms and Privacy with your own legal adviser before operating a public s
 ## Blueprint catalogue
 The tracker contains all 91 current ARC Raiders blueprints in eight groups: 19 weapons, 25 weapon mods, 8 augments, 4 gun parts, 20 grenades and traps, 3 medical items, 11 gadgets and 1 key. The production build verifies the total, uniqueness and each category count.
 After deploying the 91-item catalogue, run `supabase/blueprints-91-migration.sql` once to preserve learned progress for older names corrected in the updated list.
+
+
+## Blueprint sync
+The Blueprints page has All, Missing and Learned views, a checkbox for every blueprint and optional player-authorized ARC Tracker sync. See [DEPLOY-BLUEPRINT-SYNC.md](DEPLOY-BLUEPRINT-SYNC.md) for setup.
