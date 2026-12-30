@@ -7,6 +7,22 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: exchangevault_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d exchangevault_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/exchangevault_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -20,5 +36,13 @@ jobs:
         run: |
           python -m pip install --quiet pglast
           python -c "from pathlib import Path; from pglast import parse_sql; parse_sql(Path('supabase/setup.sql').read_text()); print('Supabase setup.sql syntax is valid')"
+      - name: Test Supabase setup against legacy database schema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/supabase-legacy-fixture.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/setup.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/setup.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/verify-supabase-setup.sql
       - name: Build production website
         run: npm run build
