@@ -474,6 +474,44 @@ begin
 end;
 $exchangevault_reviews_fk_migration$;
 
+-- Workbench and quest checklist progress, scoped to the signed-in account.
+create table if not exists public.workbench_progress (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  station_key text not null,
+  completed_levels integer[] not null default '{}',
+  checked_materials jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key(user_id,station_key)
+);
+
+create table if not exists public.quest_progress (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  quest_id text not null,
+  completed boolean not null default false,
+  completed_at timestamptz,
+  updated_at timestamptz not null default now(),
+  primary key(user_id,quest_id)
+);
+
+alter table public.workbench_progress enable row level security;
+alter table public.quest_progress enable row level security;
+
+drop policy if exists "workbench progress owner access" on public.workbench_progress;
+create policy "workbench progress owner access" on public.workbench_progress
+for all to authenticated
+using(auth.uid()=user_id) with check(auth.uid()=user_id);
+
+drop policy if exists "quest progress owner access" on public.quest_progress;
+create policy "quest progress owner access" on public.quest_progress
+for all to authenticated
+using(auth.uid()=user_id) with check(auth.uid()=user_id);
+
+grant select,insert,update,delete on public.workbench_progress to authenticated;
+grant select,insert,update,delete on public.quest_progress to authenticated;
+
+create index if not exists quest_progress_user_completed_idx
+on public.quest_progress(user_id,completed);
+
 alter table public.profiles enable row level security;
 alter table public.blueprint_progress enable row level security;
 alter table public.listings enable row level security;
