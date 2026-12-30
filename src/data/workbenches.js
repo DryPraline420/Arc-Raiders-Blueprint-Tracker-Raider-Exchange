@@ -73,6 +73,6 @@ export const WORKBENCHES = [
   }
 ]
 
-export const WORKBENCH_DATA_SOURCE = 'https://ggforums.com/trackers/arc-raiders/quests'
+export const WORKBENCH_DATA_SOURCE = 'https://arcraiders.wiki/wiki/Workshop'
 export const WORKBENCH_IMAGE_CREDIT = 'https://www.allthings.how/arc-raiders-how-to-get-the-research-station/'
 export const WORKBENCH_IMAGE_SOURCE = 'https://www.allthings.how/arc-raiders-how-to-get-the-research-station/'
