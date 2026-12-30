@@ -1,45 +1,50 @@
 # ARC Raiders Blueprint Sync Setup
 
-The tracker calls ARC Tracker's documented endpoint:
+Raider Exchange reads learned blueprint progress from ARC Tracker's authenticated API:
 `GET https://arctracker.io/api/v2/user/blueprints?locale=en&filter=learned`.
 
-Two different keys are required:
-- Raider Exchange app key: `arc_k1_...`. Store only as the Supabase Edge Function secret `ARC_TRACKER_APP_KEY`.
-- Each player's personal key: `arc_u1_...`. Create it in ARC Tracker Settings → Developer Access with `blueprints:read` scope.
+There are three separate pieces in this process:
 
-Do not paste the app key into the player sync box.
+1. **ARC Tracker Link** connects your Steam/Epic/Xbox game account to your ARC Tracker account and imports blueprints from the game. Install it from https://arctracker.io/app, link the game account and run Sync now.
+2. **Player personal API key** starts with `arc_u1_`. Create it in ARC Tracker Settings → Developer Access with the `blueprints:read` scope. This lets Raider Exchange read that player's ARC Tracker progress.
+3. **Raider Exchange app key** starts with `arc_k1_`. It identifies this website and must be configured only as the Supabase Edge Function secret `ARC_TRACKER_APP_KEY`. It is never entered in the player field.
 
 ## Administrator setup
-1. Register Raider Exchange in the ARC Tracker Developer Dashboard and copy the app key starting with `arc_k1_`.
-2. Deploy the function:
+
+1. Register Raider Exchange in the ARC Tracker Developer Dashboard and copy the app key beginning with `arc_k1_`.
+2. From the project repository, deploy the Supabase function:
    ```bash
    supabase login
    supabase link --project-ref kjqglhwrxndcrkpyjrek
    supabase functions deploy sync-arctracker
    ```
-3. Set the Supabase Edge Function secret:
+3. Add the app key to Supabase Edge Function secrets:
    ```bash
    supabase secrets set ARC_TRACKER_APP_KEY=arc_k1_YOUR_REAL_APP_KEY
    ```
+4. On Raider Exchange → Blueprints, use **Test sync service**. It verifies that the function is deployed, the app-key secret exists and ARC Tracker's public API is reachable.
 
 ## Player setup
-1. Open ARC Tracker Settings → Developer Access.
-2. Create a personal API key with the `blueprints:read` scope.
-3. Copy the full key beginning with `arc_u1_`.
-4. Paste it into Raider Exchange → Blueprints → In-game progress sync and select **Sync learned blueprints**.
-5. Learned entries merge into the signed-in player's cloud checklist. Manual marks are never cleared by sync.
 
-The input accepts an optional `Bearer ` prefix and strips wrapping quotes and whitespace. Keys are sent over HTTPS for one sync request and are not stored in browser storage or database rows.
+1. Install ARC Tracker Link and link the store account used for ARC Raiders.
+2. Wait for ARC Tracker Link to import your game blueprint progress to your ARC Tracker account.
+3. In ARC Tracker Settings → Developer Access, create a personal key with `blueprints:read`.
+4. Paste the full `arc_u1_` key into Raider Exchange → Blueprints and select **Sync learned blueprints**.
+
+The form accepts an optional `Bearer ` prefix and strips wrapping quotes and spaces. The personal key is sent over HTTPS for one request and is not saved in browser storage, database rows or logs. Imported learned blueprints are merged into the player's Raider Exchange cloud progress.
 
 ## Troubleshooting
-- 404: deploy `sync-arctracker` to Supabase project `kjqglhwrxndcrkpyjrek`.
-- 503: set `ARC_TRACKER_APP_KEY` to the Raider Exchange `arc_k1_` app key in Supabase Edge Function secrets.
-- 401: use the player's `arc_u1_` key, not the app key.
-- 403: recreate the personal key with `blueprints:read`.
-- 429: wait for ARC Tracker's rate limit to reset.
-- No matching entries: check the user's ARC Tracker account has learned blueprints and the key has the required scope.
 
-Steam OpenID does not expose blueprint progress. See [ARC Tracker API documentation](https://arctracker.io/developers/docs).
+- **Test says function missing / 404:** deploy `sync-arctracker` to Supabase project `kjqglhwrxndcrkpyjrek`.
+- **Test says app key missing / 503:** configure `ARC_TRACKER_APP_KEY` as a Supabase Edge Function secret.
+- **401:** verify both app key and personal user key.
+- **403:** ensure the personal API key has `blueprints:read`.
+- **No blueprint data / 422:** first use ARC Tracker Link to sync your game account, then try again.
+- **429:** ARC Tracker rate limit exceeded; wait for its reset time.
+- **No names match:** confirm ARC Tracker Link has imported your learned blueprints and the personal key is reading that account.
 
-## Cloud reload
-Reload cloud progress reads only `public.blueprint_progress`, so marketplace and reputation table errors cannot block it. If that table is missing, run `supabase/blueprint-progress-cloud-save.sql` in the Supabase SQL Editor.
+Steam sign-in by itself does not give Raider Exchange blueprint progress. ARC Tracker Link is the component that imports game progress into ARC Tracker. See https://arctracker.io/developers/docs.
+
+## Cloud checklist
+
+Manual learned/missing marks save to `public.blueprint_progress`. If the table is missing, run `supabase/blueprint-progress-cloud-save.sql` in Supabase SQL Editor.

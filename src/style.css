@@ -137,3 +137,12 @@
 .app .blueprint.learned .blueprint-name{text-decoration:line-through;text-decoration-thickness:2px;color:var(--theme-text)!important;opacity:.78}
 .app .blueprint:not(.learned):hover{border-color:var(--accent-secondary);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent-secondary) 28%,transparent)}
 .app .blueprint-check:focus-visible{outline:2px solid var(--accent-secondary);outline-offset:3px}
+
+/* Blueprint selection interaction: image and card are one reliable button target. */
+.app button.blueprint{width:100%;min-width:0;text-align:left;font:inherit;color:var(--theme-text);border:1px solid var(--border-color);background:color-mix(in srgb,var(--panel-base) calc(var(--panel-alpha,.96)*100%),transparent);cursor:pointer}
+.app button.blueprint .blueprint-check-indicator{width:19px;height:19px;min-width:19px;display:grid;place-items:center;border:1.5px solid var(--theme-muted);border-radius:4px;color:#11180f;font-size:13px;font-weight:950;line-height:1}
+.app button.blueprint .blueprint-check-indicator.checked{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.app button.blueprint.learned{background:color-mix(in srgb,var(--accent) 20%,var(--panel-base))!important;border:2px solid var(--accent)!important;outline:1px solid color-mix(in srgb,var(--accent) 35%,transparent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent),var(--theme-glow);transform:translateY(-1px)}
+.app button.blueprint.learned::after{content:"LEARNED";position:absolute;right:9px;top:7px;border-radius:4px;background:var(--accent);color:#11180f;padding:3px 6px;font-size:8px;font-weight:950;letter-spacing:.08em;pointer-events:none}
+.app .sync-diagnostic{margin:8px 0 0;padding:9px 11px;border:1px solid var(--border-color);border-radius:7px;background:var(--panel-base);font-size:11px;color:var(--theme-muted);overflow-wrap:anywhere}
+.app .blueprint-sync-form button{white-space:nowrap}
