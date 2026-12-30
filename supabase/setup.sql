@@ -71,6 +71,116 @@ create table if not exists public.blueprint_progress (
   primary key(user_id,blueprint_name)
 );
 
+-- Compatibility migration for older blueprint_progress tables.
+-- CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
+alter table public.blueprint_progress
+  add column if not exists blueprint_name text,
+  add column if not exists learned boolean not null default false,
+  add column if not exists updated_at timestamptz not null default now();
+
+-- Backfill the current field from known older text columns when present.
+do $exchangevault_migration$
+declare
+  legacy_column text;
+begin
+  foreach legacy_column in array array['name','blueprint','blueprint_title','item_name','title','blueprint_id'] loop
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema='public' and table_name='blueprint_progress'
+        and column_name=legacy_column
+        and data_type in ('text','character varying','character')
+    ) then
+      execute format(
+        'update public.blueprint_progress set blueprint_name = %I
+         where blueprint_name is null and %I is not null and length(btrim(%I::text)) > 0',
+        legacy_column,legacy_column,legacy_column
+      );
+    end if;
+  end loop;
+
+  foreach legacy_column in array array['is_learned','learned_flag','is_complete','completed'] loop
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema='public' and table_name='blueprint_progress'
+        and column_name=legacy_column and data_type='boolean'
+    ) then
+      execute format(
+        'update public.blueprint_progress set learned = coalesce(learned,false) or coalesce(%I,false)',
+        legacy_column
+      );
+    end if;
+  end loop;
+
+  foreach legacy_column in array array['updated_on','modified_at'] loop
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema='public' and table_name='blueprint_progress'
+        and column_name=legacy_column
+        and data_type in ('timestamp with time zone','timestamp without time zone')
+    ) then
+      execute format(
+        'update public.blueprint_progress set updated_at = coalesce(%I::timestamptz,updated_at)',
+        legacy_column
+      );
+    end if;
+  end loop;
+end;
+$exchangevault_migration$;
+
+-- Keep older text name columns populated where legacy tables require them.
+create or replace function public.exchangevault_sync_blueprint_legacy_columns()
+returns trigger language plpgsql set search_path=public
+as $exchangevault_trigger$
+declare
+  payload jsonb;
+  legacy_column text;
+begin
+  payload := to_jsonb(new);
+  for legacy_column in
+    select a.attname
+    from pg_attribute a
+    where a.attrelid='public.blueprint_progress'::regclass
+      and a.attnum > 0 and not a.attisdropped
+      and a.attname = any(array['name','blueprint','blueprint_title','item_name','title','blueprint_id'])
+      and a.atttypid in ('text'::regtype,'varchar'::regtype,'bpchar'::regtype)
+  loop
+    if coalesce(payload->>legacy_column,'') = '' then
+      payload := jsonb_set(payload,array[legacy_column],to_jsonb(new.blueprint_name),true);
+    end if;
+  end loop;
+  new := jsonb_populate_record(new,payload);
+  return new;
+end;
+$exchangevault_trigger$;
+
+drop trigger if exists exchangevault_sync_blueprint_legacy_columns on public.blueprint_progress;
+create trigger exchangevault_sync_blueprint_legacy_columns
+before insert or update on public.blueprint_progress
+for each row execute function public.exchangevault_sync_blueprint_legacy_columns();
+
+-- Consolidate duplicate aliases without losing any learned state.
+with grouped as (
+  select user_id,blueprint_name,bool_or(coalesce(learned,false)) as learned,max(updated_at) as updated_at
+  from public.blueprint_progress
+  where blueprint_name is not null
+  group by user_id,blueprint_name
+)
+update public.blueprint_progress p
+set learned=g.learned,updated_at=g.updated_at
+from grouped g
+where p.user_id=g.user_id and p.blueprint_name=g.blueprint_name;
+
+delete from public.blueprint_progress p
+using public.blueprint_progress keep
+where p.user_id=keep.user_id
+  and p.blueprint_name=keep.blueprint_name
+  and p.blueprint_name is not null
+  and p.ctid > keep.ctid;
+
+-- This unique index is the conflict target used by the website's upsert.
+create unique index if not exists blueprint_progress_user_blueprint_name_uidx
+on public.blueprint_progress(user_id,blueprint_name);
+
 -- Migrate corrected catalogue names without losing an existing learned flag.
 with renamed(old_name,new_name) as (
   values
