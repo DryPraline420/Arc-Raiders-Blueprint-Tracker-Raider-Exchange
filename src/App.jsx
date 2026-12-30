@@ -327,7 +327,7 @@ export default function App()export default function App() {
         : 'This is not an ARC Tracker personal key. Create one in ARC Tracker → Settings → Developer Access. A personal key starts with arc_u1_.')
       return
     }
-    if(/[^\\x21-\\x7E]/.test(userKey)){setNotice('The key contains unsupported characters. Paste it exactly as copied from ARC Tracker.');return}
+    if(/[^\x21-\x7E]/.test(userKey)){setNotice('The key contains unsupported characters. Paste it exactly as copied from ARC Tracker.');return}
     setSyncingBlueprints(true)
     setBlueprintSyncStatus('Contacting Raider Exchange sync service…')
     try {
