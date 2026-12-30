@@ -28,3 +28,8 @@ Copy `.env.example` to `.env.local`, fill in the two public Supabase values, the
 In-game posts are for free giveaways and co-op coordination only. Do not trade in-game items or accounts for money, goods, services or anything of value. Real-world posts are for legitimate fan items only; the site does not collect payments, provide escrow or arrange shipping. It does not connect to Steam/Embark, read inventory or transfer in-game items.
 
 Review Terms and Privacy with your own legal adviser before operating a public service. The app is a community tool, not affiliated with Embark Studios.
+
+
+## Blueprint catalogue
+The tracker contains all 91 current ARC Raiders blueprints in eight groups: 19 weapons, 25 weapon mods, 8 augments, 4 gun parts, 20 grenades and traps, 3 medical items, 11 gadgets and 1 key. The production build verifies the total, uniqueness and each category count.
+After deploying the 91-item catalogue, run `supabase/blueprints-91-migration.sql` once to preserve learned progress for older names corrected in the updated list.
