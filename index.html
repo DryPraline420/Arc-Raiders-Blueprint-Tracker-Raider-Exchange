@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#11151c" />
+  <meta name="description" content="RAIDER EXCHANGE — community blueprint tracking, free in-game giveaways, squad coordination and fan-item listings." />
+  <title>RAIDER EXCHANGE</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#10130f;color:#edf2e6}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 80% 0%,#27331f 0,transparent 42%),#10130f;display:grid;place-items:center;padding:24px}
+    #root{width:min(100%,820px);min-height:300px}.startup-card{border:1px solid #34432b;background:#171e15;border-radius:18px;padding:clamp(24px,5vw,48px);box-shadow:0 24px 80px #0008}
+    .brand{display:flex;align-items:center;gap:12px;margin-bottom:30px}.mark{height:44px;width:44px;display:grid;place-items:center;border:1px solid #b7f34b;color:#b7f34b;font-size:24px;font-weight:900;transform:skew(-6deg)}.brand strong{display:block;letter-spacing:2px;font-size:20px}.brand span{font-size:10px;letter-spacing:4px;color:#a1ad95}
+    .eyebrow{font-size:11px;letter-spacing:2px;color:#b7f34b;font-weight:800}h1{font-size:clamp(32px,6vw,52px);line-height:1.02;letter-spacing:-1.5px;margin:12px 0}p{line-height:1.65;color:#bdc7b4}.steps{display:grid;gap:12px;margin:26px 0;padding:0;list-style:none;counter-reset:step}.steps li{counter-increment:step;display:grid;grid-template-columns:30px 1fr;gap:12px;align-items:start;color:#dce6d2;line-height:1.5}.steps li:before{content:counter(step);width:28px;height:28px;border:1px solid #536348;border-radius:50%;display:grid;place-items:center;color:#b7f34b;font-size:12px;font-weight:800}.steps code{color:#d7f4ad;background:#0e130c;border:1px solid #313d29;border-radius:5px;padding:2px 6px}.buttons{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:7px;padding:12px 17px;font-weight:800;font-size:13px}.primary{background:#b7f34b;color:#17200e}.secondary{border:1px solid #46533d;color:#e7efde}.note{border-left:3px solid #b7f34b;padding:10px 14px;background:#20291a;color:#c8d4bd;font-size:13px;margin-top:22px}.file-only{display:none}.file-mode .file-only{display:block}.file-mode .server-only{display:none}.small{font-size:12px;color:#8f9c84;margin-top:22px}
+  </style>
+</head>
+<body>
+  <div id="root">
+    <main id="startup-help" class="startup-card">
+      <div class="brand"><div class="mark">R</div><div><strong>RAIDER</strong><span>EXCHANGE</span></div></div>
+      <div class="eyebrow">WEBSITE STARTUP</div>
+      <h1 class="server-only">Starting your Raider network…</h1>
+      <h1 class="file-only">You opened the source file, not the running website.</h1>
+      <p class="server-only">The app is loading. This screen will be replaced automatically. If it stays here, the application script did not start.</p>
+      <p class="file-only">This project uses React and Vite. A browser cannot run the JSX source code by double-clicking this file. Start the local web server or deploy the project to GitHub Pages / Vercel.</p>
+      <ol class="steps file-only">
+        <li>Install <b>Node.js 22.12 or newer</b> from <a href="https://nodejs.org/" target="_blank" rel="noreferrer">nodejs.org</a>.</li>
+        <li>On Windows, double-click <code>START-WINDOWS.bat</code>. On Mac/Linux, run <code>./START-MAC.command</code> from this folder.</li>
+        <li>The launcher installs the website packages and opens <code>http://localhost:5173</code>.</li>
+      </ol>
+      <ol class="steps server-only">
+        <li>Check that the project dependencies installed successfully.</li>
+        <li>Run the site through Vite with <code>npm run dev</code>, not by opening this HTML file directly.</li>
+      </ol>
+      <div class="buttons file-only">
+        <a class="button primary" href="START-HERE.html">Open setup guide</a>
+        <a class="button secondary" href="https://github.com/DryPraline420/Arc-Raiders-Blueprint-Tracker-Raider-Exchange" target="_blank" rel="noreferrer">Open GitHub repository</a>
+      </div>
+      <div class="note file-only">For a live multi-user site, configure Supabase and deploy the repository. The setup page will appear instead of a blank screen until the public Supabase URL and key are configured.</div>
+      <p class="small">Independent community project. Not affiliated with Embark Studios.</p>
+    </main>
+  </div>
+  <script>
+    window.__rxShowBootError = function(message) {
+      var card = document.getElementById('startup-help');
+      if (!card || !document.getElementById('root').contains(card)) return;
+      var title = card.querySelector('h1');
+      var paragraph = card.querySelector('.server-only');
+      if (title) title.textContent = 'The website could not start.';
+      if (paragraph) paragraph.textContent = 'Startup error: ' + (message || 'The app script failed to load.') + '. Run START-WINDOWS.bat / START-MAC.command and check the terminal output.';
+    };
+    if (location.protocol === 'file:') {
+      document.getElementById('startup-help').classList.add('file-mode');
+      // A source project needs Vite; do not attempt to execute JSX as a file:// URL.
+      var appScript = document.getElementById('react-entry');
+      if (appScript) appScript.remove();
+    } else {
+      window.addEventListener('error', function(event) {
+        if (event.target && event.target.id === 'react-entry') window.__rxShowBootError('The React entry script could not be loaded.');
+        else if (event.message) window.__rxShowBootError(event.message);
+      }, true);
+      window.addEventListener('unhandledrejection', function(event) {
+        var reason = event.reason && (event.reason.message || String(event.reason));
+        window.__rxShowBootError(reason || 'An application promise failed.');
+      });
+      var appScript = document.createElement('script');
+      appScript.id = 'react-entry';
+      appScript.type = 'module';
+      appScript.src = './src/main.jsx';
+      appScript.onerror = function() { window.__rxShowBootError('The React entry script could not be loaded.'); };
+      document.body.appendChild(appScript);
+    }
+  </script>
+</body>
+</html>
