@@ -37,3 +37,13 @@ After deploying the 91-item catalogue, run `supabase/blueprints-91-migration.sql
 
 ## Blueprint sync
 The Blueprints page has All, Missing and Learned views, a checkbox for every blueprint and optional player-authorized ARC Tracker sync. See [DEPLOY-BLUEPRINT-SYNC.md](DEPLOY-BLUEPRINT-SYNC.md) for setup.
+
+
+## Blueprint cloud saving
+Blueprint checkboxes are saved per signed-in user in `public.blueprint_progress`. The app reads progress on sign-in and upserts each checkbox change immediately, so progress persists after closing the browser and returns on another device after signing into the same account. If an existing Supabase project was provisioned before this table/policy was installed, run `supabase/blueprint-progress-cloud-save.sql` once in the SQL Editor.
+
+## Theme workbench
+The Settings tab follows the supplied Raider Blueprint Tracker reference. It provides nine presets, nine font choices, editable background/panel/border/accent/text colors, panel opacity, corner radius, 1–4 blueprint columns, three card sizes, game-art/custom image URL or upload backgrounds, glow control, and theme import/export. Appearance is saved locally in the current browser.
+
+## Credits and community
+The Credits tab lists `jwt-cxtxms` and `jimmywangtang`. The Discord banner uses the invite supplied by the project owner.

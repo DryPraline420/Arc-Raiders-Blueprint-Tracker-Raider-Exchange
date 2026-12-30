@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { configured, supabase } from './supabase'
 import { BLUEPRINTS, BLUEPRINT_IMAGES } from './data/blueprints.js'
+import { DEFAULT_THEME, THEME_PRESETS, FONT_OPTIONS, FONT_STACKS, loadSavedTheme } from './theme.js'
 
-const NAV = ['Overview','Blueprints','Exchange','My Trades','Messages','Reputation','Moderation','Settings']
+const NAV = ['Overview','Blueprints','Exchange','My Trades','Messages','Reputation','Moderation','Settings','Credits']
+const NAV_ICONS = {Overview:'⌂',Blueprints:'▤',Exchange:'⇄','My Trades':'⇆',Messages:'✉',Reputation:'★',Moderation:'⚑',Settings:'⚙',Credits:'✦'}
 const blueprintImage = name => BLUEPRINT_IMAGES[name] || ''
 
 const dateText = value => value ? new Date(value).toLocaleString() : ''
@@ -70,38 +72,80 @@ export default function App() {
   const [repSearch,setRepSearch] = useState('')
   const [repMatches,setRepMatches] = useState([])
   const [repVotes,setRepVotes] = useState([])
-  const [theme,setTheme] = useState(()=>{try{return JSON.parse(localStorage.getItem('raider-theme'))||{palette:'wasteland',font:'Inter',accent:'#b7e96d',background:'#10130f',panelOpacity:96,radius:10,density:'comfortable'}}catch{return {palette:'wasteland',font:'Inter',accent:'#b7e96d',background:'#10130f',panelOpacity:96,radius:10,density:'comfortable'}}})
+  const [theme,setTheme] = useState(loadSavedTheme)
   const [reportDraft,setReportDraft] = useState({listing_id:'',reason:'Scam or fraud',details:''})
 
   async function refresh(user) {
     if (!user || !supabase) return
-    const results = await Promise.all([
+
+    // Restore the signed-in player's cloud checklist independently of marketplace queries.
+    const [profileResult, blueprintResult] = await Promise.all([
       supabase.from('profiles').select('*').eq('id',user.id).maybeSingle(),
-      supabase.from('blueprint_progress').select('*').eq('user_id',user.id),
-      supabase.from('listings').select('*,profiles(username)').neq('status','removed').order('created_at',{ascending:false}).limit(100),
-      supabase.from('trades').select('*,listings(title)').or('owner_id.eq.'+user.id+',requester_id.eq.'+user.id).order('created_at',{ascending:false}),
-      supabase.from('reviews').select('*,reviewer:profiles!reviews_reviewer_id_fkey(username),reviewee:profiles!reviews_reviewee_id_fkey(username)').order('created_at',{ascending:false}).limit(100),
+      supabase.from('blueprint_progress').select('*').eq('user_id',user.id)
+    ])
+    if (profileResult.error) throw profileResult.error
+    if (blueprintResult.error) throw blueprintResult.error
+    setProfile(profileResult.data)
+    setBlueprints(blueprintResult.data || [])
+
+    // Do not embed profiles/listings in PostgREST selects. Existing hosted projects
+    // may not have these foreign-key relationships in the REST schema cache.
+    const [listingResult, tradeResult, reviewResult, voteResult] = await Promise.all([
+      supabase.from('listings').select('*').neq('status','removed').order('created_at',{ascending:false}).limit(100),
+      supabase.from('trades').select('*').or('owner_id.eq.'+user.id+',requester_id.eq.'+user.id).order('created_at',{ascending:false}),
+      supabase.from('reviews').select('*').order('created_at',{ascending:false}).limit(100),
       supabase.from('rep_votes').select('giver_id,receiver_id,created_at')
     ])
-    const failed = results.find(x=>x.error)
-    if (failed) throw failed.error
-    setProfile(results[0].data)
-    setBlueprints(results[1].data || [])
-    setListings(results[2].data || [])
-    setTrades(results[3].data || [])
-    setReviews(results[4].data || [])
-    setRepVotes(results[5].data || [])
-    if (results[3].data?.length) {
-      const ids = results[3].data.map(t=>t.id)
-      const {data,error} = await supabase.from('messages').select('*,profiles(username)').in('trade_id',ids).order('created_at')
-      if (error) throw error
-      setMessages(data || [])
-    } else setMessages([])
-    if (results[0].data?.role === 'admin') {
-      const {data,error} = await supabase.from('reports').select('*,profiles(username)').order('created_at',{ascending:false})
-      if (error) throw error
-      setReports(data || [])
-    } else setReports([])
+    const mainError = [listingResult,tradeResult,reviewResult,voteResult].find(result=>result.error)
+    if (mainError) throw mainError.error
+
+    const listingRows = listingResult.data || []
+    const tradeRows = tradeResult.data || []
+    const reviewRows = reviewResult.data || []
+    const voteRows = voteResult.data || []
+
+    const tradeIds = tradeRows.map(t=>t.id)
+    const [messageResult, reportResult] = await Promise.all([
+      tradeIds.length
+        ? supabase.from('messages').select('*').in('trade_id',tradeIds).order('created_at')
+        : Promise.resolve({data:[],error:null}),
+      profileResult.data?.role === 'admin'
+        ? supabase.from('reports').select('*').order('created_at',{ascending:false})
+        : Promise.resolve({data:[],error:null})
+    ])
+    if (messageResult.error) throw messageResult.error
+    if (reportResult.error) throw reportResult.error
+
+    const messageRows = messageResult.data || []
+    const reportRows = reportResult.data || []
+    const profileIds = new Set([
+      ...listingRows.map(row=>row.user_id),
+      ...tradeRows.flatMap(row=>[row.owner_id,row.requester_id]),
+      ...reviewRows.flatMap(row=>[row.reviewer_id,row.reviewee_id]),
+      ...messageRows.map(row=>row.sender_id),
+      ...reportRows.map(row=>row.reporter_id),
+      user.id
+    ].filter(Boolean))
+
+    const lookupIds = [...profileIds]
+    const peopleResult = lookupIds.length
+      ? await supabase.from('profiles').select('id,username,bio,role,created_at').in('id',lookupIds)
+      : {data:[],error:null}
+    if (peopleResult.error) throw peopleResult.error
+
+    const people = new Map((peopleResult.data || []).map(person=>[person.id,person]))
+    const listingById = new Map(listingRows.map(row=>[row.id,row]))
+    setListings(listingRows.map(row=>({...row,profiles:people.get(row.user_id)||null})))
+    setTrades(tradeRows.map(row=>({
+      ...row,
+      listings: listingById.has(row.listing_id) ? {title:listingById.get(row.listing_id).title} : null,
+      owner: people.get(row.owner_id)||null,
+      requester: people.get(row.requester_id)||null
+    })))
+    setReviews(reviewRows.map(row=>({...row,reviewer:people.get(row.reviewer_id)||null,reviewee:people.get(row.reviewee_id)||null})))
+    setMessages(messageRows.map(row=>({...row,profiles:people.get(row.sender_id)||null})))
+    setReports(reportRows.map(row=>({...row,profiles:people.get(row.reporter_id)||null})))
+    setRepVotes(voteRows)
   }
 
   useEffect(() => {
@@ -150,12 +194,36 @@ export default function App() {
     })
   }
   async function toggleBlueprint(name) {
-    if(!session) return
-    await perform(async()=>{
-      const {error}=await supabase.from('blueprint_progress').upsert({user_id:session.user.id,blueprint_name:name,learned:!learned.has(name),updated_at:new Date().toISOString()},{onConflict:'user_id,blueprint_name'})
-      if(error) throw error
-    })
+    if (!session?.user || !supabase) {
+      setNotice('Sign in to save blueprint progress to your Raider account.')
+      return
+    }
+    const nextLearned = !learned.has(name)
+    const savedRow = {
+      user_id: session.user.id,
+      blueprint_name: name,
+      learned: nextLearned,
+      updated_at: new Date().toISOString()
+    }
+    const previousRows = blueprints
+    setBlueprints(current=>[...current.filter(row=>row.blueprint_name!==name),savedRow])
+    setBusy(true)
+    setNotice('')
+    try {
+      const {error} = await supabase.from('blueprint_progress')
+        .upsert(savedRow,{onConflict:'user_id,blueprint_name'})
+      if (error) throw error
+      setNotice(nextLearned
+        ? name+' marked learned and saved to your Raider account.'
+        : name+' marked missing and saved to your Raider account.')
+    } catch (error) {
+      setBlueprints(previousRows)
+      setNotice(errText(error))
+    } finally {
+      setBusy(false)
+    }
   }
+
   async function syncBlueprintsFromArcTracker(e) {
     e.preventDefault()
     const userKey=arcTrackerUserKey.trim()
@@ -239,8 +307,45 @@ export default function App() {
     })
   }
   function saveTheme(next) {
-    setTheme(next)
-    try{localStorage.setItem('raider-theme',JSON.stringify(next))}catch{}
+    const merged = {...DEFAULT_THEME,...next}
+    if (merged.backgroundUrl && !/^https:\/\//i.test(merged.backgroundUrl)) {
+      merged.backgroundUrl = ''
+      merged.backgroundMode = merged.backgroundImage ? 'custom' : 'game-art'
+    }
+    setTheme(merged)
+    try { localStorage.setItem('raider-theme',JSON.stringify(merged)) }
+    catch { setNotice('Theme updated for this session, but browser storage is full. Remove the uploaded background or use a smaller image to save it.') }
+  }
+  function exportTheme() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(theme,null,2)],{type:'application/json'}))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'raider-exchange-theme.json'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+  async function importTheme(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    try {
+      const parsed = JSON.parse(await file.text())
+      saveTheme({...DEFAULT_THEME,...parsed})
+      setNotice('Theme imported and saved.')
+    } catch {
+      setNotice('That theme file could not be read.')
+    }
+    e.target.value = ''
+  }
+  function uploadBackground(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) { setNotice('Choose an image file.'); e.target.value=''; return }
+    if (file.size > 1200000) { setNotice('Choose a background image smaller than 1.2 MB.'); e.target.value=''; return }
+    const reader = new FileReader()
+    reader.onload = () => saveTheme({...theme,backgroundMode:'custom',backgroundUrl:'',backgroundImage:String(reader.result)})
+    reader.onerror = () => setNotice('The background image could not be loaded.')
+    reader.readAsDataURL(file)
+    e.target.value = ''
   }
   async function sendReport(e) {
     e.preventDefault()
@@ -255,13 +360,39 @@ export default function App() {
   if(!configured) return <Setup />
   if(!session) return <div className="auth-page"><form className="auth-card" onSubmit={signInOrUp}><Brand/><p className="eyebrow">COMMUNITY NETWORK</p><h1>{authMode==='signin'?'Welcome back, Raider.':'Create your Raider account.'}</h1><p>Track blueprints, post community listings and coordinate with other players.</p>{authMode==='signup'&&<label>Player name<input required minLength="3" maxLength="24" value={auth.username} onChange={e=>setAuth({...auth,username:e.target.value})}/></label>}<label>Email<input type="email" required value={auth.email} onChange={e=>setAuth({...auth,email:e.target.value})}/></label><label>Password<input type="password" required minLength="8" value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})}/></label><button className="primary full" disabled={busy}>{authMode==='signin'?'Sign in':'Create account'}</button><button type="button" className="text-button full" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?'Need an account? Sign up':'Already registered? Sign in'}</button><p className="fine">Independent community project. Not affiliated with Embark Studios.</p></form>{notice&&<div className="toast">{notice}</div>}</div>
 
-  const themeStyle={'--accent':theme.accent,'--page-bg':theme.background,'--panel-alpha':theme.panelOpacity/100,'--panel-radius':theme.radius+'px','--density':theme.density==='compact'?'10px':'18px','--app-font':theme.font}
-  return <div className="app" data-palette={theme.palette} style={themeStyle}>
-    <aside className="sidebar"><Brand/><div className="nav-caption">COMMAND</div>{NAV.filter(x=>x!=='Moderation'||profile?.role==='admin').map((x,i)=><button key={x} className={tab===x?'nav-item selected':'nav-item'} onClick={()=>setTab(x)}><span>{['⌂','▤','⇄','⇆','✉','★','⚑','⚙'][i]}</span>{x}</button>)}<div className="side-profile"><div className="avatar">{(profile?.username||'R').slice(0,1).toUpperCase()}</div><div><b>{profile?.username||'Raider'}</b><small>{profile?.role==='admin'?'Administrator':'Community member'}</small></div><button title="Sign out" onClick={signOut}>↪</button></div></aside>
+  const imageSource = theme.backgroundMode==='custom'
+    ? (theme.backgroundImage || (theme.backgroundUrl?.startsWith('https://')?theme.backgroundUrl:''))
+    : theme.backgroundMode==='game-art' ? 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1808500/header.jpg' : ''
+  const themeStyle = {
+    '--accent':theme.accent,
+    '--accent-secondary':theme.accentSecondary,
+    '--accent-tertiary':theme.accentTertiary,
+    '--page-bg':theme.background,
+    '--panel-base':theme.panel,
+    '--border-color':theme.border,
+    '--theme-text':theme.text,
+    '--theme-muted':theme.muted,
+    '--panel-alpha':theme.panelOpacity/100,
+    '--panel-radius':theme.radius+'px',
+    '--blueprint-columns':theme.columns,
+    '--card-padding':theme.cardSize==='compact'?'9px':theme.cardSize==='large'?'19px':'13px',
+    '--app-font':FONT_STACKS[theme.font]||FONT_STACKS.system,
+    '--theme-glow':theme.glow?'0 0 22px '+theme.accent+'55':'none'
+  }
+  const appBackgroundStyle = {
+    backgroundColor:theme.background,
+    backgroundImage:imageSource ? 'linear-gradient(rgba(5,8,8,'+(theme.showBackdrop?'.62':'.16')+'),rgba(5,8,8,'+(theme.showBackdrop?'.76':'.22')+')),url("'+imageSource.replace(/["\\]/g,'')+'")' : 'none',
+    backgroundAttachment:'fixed',
+    backgroundPosition:'center top',
+    backgroundSize:'cover',
+    colorScheme:theme.palette==='bright-ui'?'light':'dark'
+  }
+  return <div className="app" data-palette={theme.palette} style={{...themeStyle,...appBackgroundStyle}}>
+    <aside className="sidebar"><Brand/><div className="nav-caption">COMMAND</div>{NAV.filter(x=>x!=='Moderation'||profile?.role==='admin').map((x,i)=><button key={x} className={tab===x?'nav-item selected':'nav-item'} onClick={()=>setTab(x)}><span>{NAV_ICONS[x]}</span>{x}</button>)}<div className="side-profile"><div className="avatar">{(profile?.username||'R').slice(0,1).toUpperCase()}</div><div><b>{profile?.username||'Raider'}</b><small>{profile?.role==='admin'?'Administrator':'Community member'}</small></div><button title="Sign out" onClick={signOut}>↪</button></div></aside>
     <main className="content"><header className="topbar"><div><p className="eyebrow">ARC RAIDERS COMMUNITY NETWORK</p><h2>{tab}</h2></div><div className="user-chip"><span className="online"/> {profile?.username||session.user.email}</div></header>
       {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
       {tab==='Overview'&&<><section className="hero"><div><p className="eyebrow">WELCOME BACK, RAIDER</p><h1>Stay ready.<br/><em>Know your loot.</em></h1><p>Your hub for blueprint progress, community giveaways and squad coordination.</p><button className="primary" onClick={()=>setTab('Blueprints')}>Continue tracking →</button></div><div className="hero-symbol">R<span>EXCHANGE</span></div></section><div className="stats"><Stat label="Blueprints learned" value={learnedCount+' / '+BLUEPRINTS.length} detail={progress+'% collection progress'}/><Stat label="Open listings" value={listings.filter(x=>x.status==='open').length} detail="Community posts"/><Stat label="Active trades" value={activeTrades.length} detail="Requests and accepted trades"/><Stat label="Your reviews" value={reviews.filter(x=>x.reviewee_id===session.user.id).length} detail="Community feedback"/></div><div className="section-heading"><div><p className="eyebrow">QUICK ACCESS</p><h3>Choose your next move</h3></div></div><div className="quick-grid"><Quick title="Blueprint tracker" desc="Mark learned recipes and follow your collection." onClick={()=>setTab('Blueprints')}/><Quick title="Browse exchange" desc="Explore giveaways, fan items and squad posts." onClick={()=>setTab('Exchange')}/><Quick title="Trade desk" desc="Manage requests, listing locks and completions." onClick={()=>setTab('My Trades')}/></div></>}
-      {tab==='Blueprints'&&<><PageIntro title="Blueprint tracker" kicker="ALL 91 IN-GAME BLUEPRINTS" desc="Track all 91 currently catalogued ARC Raiders blueprints across weapons, mods, augments, gun parts, grenades and traps, medical, gadgets and keys. Your progress is saved to your account."/><div className="progress-panel"><b>{learnedCount} <small>/ {BLUEPRINTS.length} learned</small></b><span>{progress}%</span><div className="progress"><i style={{width:progress+'%'}}/></div></div>
+      {tab==='Blueprints'&&<><PageIntro title="Blueprint tracker" kicker="ALL 91 IN-GAME BLUEPRINTS" desc="Track all 91 currently catalogued ARC Raiders blueprints across weapons, mods, augments, gun parts, grenades and traps, medical, gadgets and keys. Your progress is saved to your account."/><div className="progress-panel"><b>{learnedCount} <small>/ {BLUEPRINTS.length} learned</small></b><span>{progress}%</span><div className="progress"><i style={{width:progress+'%'}}/></div><div className="blueprint-cloud-status"><span>Progress auto-saves to your Raider account and is restored after sign-in, browser restarts and device changes.</span><button type="button" className="secondary small" onClick={()=>refresh(session.user).then(()=>setNotice('Cloud blueprint progress refreshed.')).catch(error=>setNotice(errText(error)))}>Reload cloud progress</button></div></div>
       <div className="blueprint-sync-panel">
         <div className="blueprint-sync-heading"><div><b>In-game progress sync</b><small>Import learned blueprints from your player-authorized ARC Tracker account.</small></div><span>{lastBlueprintSync?'Last sync '+dateText(lastBlueprintSync):'Not synced yet'}</span></div>
         <form className="blueprint-sync-form" onSubmit={syncBlueprintsFromArcTracker}>
@@ -281,9 +412,65 @@ export default function App() {
       {tab==='Messages'&&<><PageIntro title="Trade messages" kicker="PRIVATE CHAT" desc="Conversations are limited to the two participants of each trade."/><div className="messages-layout"><div className="thread-list">{activeTrades.map(t=><button className={currentTrade?.id===t.id?'thread active':'thread'} key={t.id} onClick={()=>setSelectedTrade(t.id)}><b>{t.listings?.title||'Community trade'}</b><small>{t.status} · {t.id.slice(0,8)}</small></button>)}{!activeTrades.length&&<p className="muted">No active trade conversations.</p>}</div><div className="panel chat">{currentTrade?<><div className="chat-head"><b>{currentTrade.listings?.title||'Trade conversation'}</b><small>{currentTrade.status}</small></div><div className="chat-body">{messages.filter(m=>m.trade_id===currentTrade.id).map(m=><div className={m.sender_id===session.user.id?'bubble mine':'bubble'} key={m.id}><small>{m.profiles?.username||'Raider'} · {dateText(m.created_at)}</small><p>{m.body}</p></div>)}</div><form className="chat-send" onSubmit={sendMessage}><input placeholder="Write a message…" value={messageDraft} onChange={e=>setMessageDraft(e.target.value)}/><button className="primary" disabled={busy||!messageDraft.trim()}>Send</button></form></>:<Empty text="Choose an active trade to open its conversation."/>}</div></div></>}
       {tab==='Reputation'&&<><PageIntro title="Reputation & reviews" kicker="COMMUNITY TRUST" desc="Build trust through completed trades and one-time community endorsements. New accounts start at zero; reputation is earned, never purchased."/><div className="panel review-form"><h3>Find a Raider · give reputation +1</h3><form className="rep-search" onSubmit={searchRaider}><input placeholder="Search player name…" value={repSearch} onChange={e=>setRepSearch(e.target.value)}/><button className="primary">Search</button></form><div className="rep-results">{repMatches.map(p=>{const score=repVotes.filter(v=>v.receiver_id===p.id).length;const already=repVotes.some(v=>v.giver_id===session.user.id&&v.receiver_id===p.id);return <div className="rep-user" key={p.id}><div className="avatar">{p.username.slice(0,1).toUpperCase()}</div><div className="rep-user-info"><b>{p.username}</b><small>{score} reputation · {p.bio||'No bio yet'}</small></div><button className={already?'secondary small':'primary small'} disabled={already||p.id===session.user.id||busy} onClick={()=>giveRep(p.id)}>{p.id===session.user.id?'You':already?'Already +1':'Give +1'}</button></div>})}{repSearch.trim().length>=2&&!repMatches.length&&<Empty text="No Raiders found."/>}</div><p className="tiny">Each account can endorse another Raider once. Self-votes and repeat votes are blocked by the database. Signup never grants reputation.</p></div><form className="panel review-form" onSubmit={sendReview}><h3>Leave a trade review</h3><label>Completed trade<select required value={reviewDraft.trade_id} onChange={e=>setReviewDraft({...reviewDraft,trade_id:e.target.value})}><option value="">Choose a completed trade</option>{trades.filter(t=>t.status==='completed').map(t=><option key={t.id} value={t.id}>{t.listings?.title||'Trade'} · {t.id.slice(0,8)}</option>)}</select></label><label>Rating<select value={reviewDraft.rating} onChange={e=>setReviewDraft({...reviewDraft,rating:e.target.value})}><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Poor</option><option value="1">1 — Bad</option></select></label><label>Comment<textarea rows="3" maxLength="1000" value={reviewDraft.comment} onChange={e=>setReviewDraft({...reviewDraft,comment:e.target.value})}/></label><button className="primary">Submit review</button></form><div className="review-list">{reviews.map(r=><article className="review-card" key={r.id}><b>{r.reviewer?.username||'Raider'} <small>reviewed {r.reviewee?.username||'Raider'}</small></b><div className="stars">{'★'.repeat(r.rating)}{'☆'.repeat(5-r.rating)}</div><p>{r.comment||'No written comment.'}</p></article>)}</div></>}
       {tab==='Moderation'&&<><PageIntro title="Moderation queue" kicker="ADMIN TOOLS" desc="Review community reports and remove listings that break the rules."/>{profile?.role==='admin'?<><div className="panel"><h3>Reports</h3>{reports.map(r=><div className="report-row" key={r.id}><div><b>{r.reason}</b><p>{r.details}</p><small>{r.profiles?.username} · {dateText(r.created_at)}</small></div><span className="status">{r.status}</span><button className="secondary small" onClick={()=>perform(async()=>{const {error}=await supabase.from('reports').update({status:'reviewed'}).eq('id',r.id);if(error)throw error})}>Mark reviewed</button></div>)}{!reports.length&&<Empty text="No reports at the moment."/>}</div><div className="panel"><h3>Open listings</h3>{listings.filter(x=>x.status==='open').map(x=><div className="report-row" key={x.id}><div><b>{x.title}</b><p>{x.description}</p></div><button className="danger small" onClick={()=>perform(async()=>{const {error}=await supabase.from('listings').update({status:'removed'}).eq('id',x.id);if(error)throw error})}>Remove</button></div>)}</div></>:<Empty text="Administrator access required."/>}</>}
-      {tab==='Settings'&&<><PageIntro title="Account & appearance" kicker="PERSONALIZE YOUR RAIDER HUB" desc="Appearance settings are saved in this browser and apply across every tab."/><div className="panel settings-form"><h3>Full interface customization</h3><label>Theme preset<select value={theme.palette} onChange={e=>saveTheme({...theme,palette:e.target.value})}><option value="wasteland">Wasteland green</option><option value="ember">Ember orange</option><option value="ice">Ice blue</option><option value="violet">Speranza violet</option><option value="mono">Monochrome</option></select></label><label>Font<select value={theme.font} onChange={e=>saveTheme({...theme,font:e.target.value})}>{['Inter','Arial','Verdana','Georgia','Trebuchet MS','Courier New'].map(x=><option key={x}>{x}</option>)}</select></label><div className="two"><label>Accent / tab highlight<input type="color" value={theme.accent} onChange={e=>saveTheme({...theme,accent:e.target.value})}/></label><label>Page background<input type="color" value={theme.background} onChange={e=>saveTheme({...theme,background:e.target.value})}/></label></div><label>Panel opacity · {theme.panelOpacity}%<input type="range" min="55" max="100" value={theme.panelOpacity} onChange={e=>saveTheme({...theme,panelOpacity:Number(e.target.value)})}/></label><label>Corner roundness · {theme.radius}px<input type="range" min="0" max="24" value={theme.radius} onChange={e=>saveTheme({...theme,radius:Number(e.target.value)})}/></label><label>Content density<select value={theme.density} onChange={e=>saveTheme({...theme,density:e.target.value})}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label><button type="button" className="secondary" onClick={()=>saveTheme({palette:'wasteland',font:'Inter',accent:'#b7e96d',background:'#10130f',panelOpacity:96,radius:10,density:'comfortable'})}>Reset appearance</button></div><form className="panel settings-form" onSubmit={e=>{e.preventDefault();perform(async()=>{const {error}=await supabase.from('profiles').update({username:e.target.username.value,bio:e.target.bio.value}).eq('id',session.user.id);if(error)throw error})}}><label>Player name<input name="username" required minLength="3" maxLength="24" defaultValue={profile?.username||''}/></label><label>Bio<textarea name="bio" rows="3" maxLength="300" defaultValue={profile?.bio||''}/></label><button className="primary">Save profile</button><p className="muted">Signed in as {session.user.email}</p><button type="button" className="danger" onClick={signOut}>Sign out</button></form><div className="panel settings-form"><h3>Report a safety concern</h3><form onSubmit={sendReport}><label>Listing (optional)<select value={reportDraft.listing_id} onChange={e=>setReportDraft({...reportDraft,listing_id:e.target.value})}><option value="">General concern</option>{listings.map(x=><option value={x.id} key={x.id}>{x.title}</option>)}</select></label><label>Reason<select value={reportDraft.reason} onChange={e=>setReportDraft({...reportDraft,reason:e.target.value})}>{['Scam or fraud','Harassment or threats','Misleading listing','Prohibited or unsafe item','Spam','Other safety concern'].map(x=><option key={x}>{x}</option>)}</select></label><label>Details<textarea required minLength="10" rows="3" value={reportDraft.details} onChange={e=>setReportDraft({...reportDraft,details:e.target.value})}/></label><button className="secondary">Send report</button></form></div></>}
-      <section className="discord-banner"><div><p className="eyebrow">NEED A HAND, RAIDER?</p><b>Find guides, ask questions and squad up.</b><small>Join the official ARC Raiders Discord community for game help and community discussion.</small></div><a className="primary" href="https://discord.com/invite/arcraiders" target="_blank" rel="noreferrer">Join Discord ↗</a></section>
-      <footer>Independent community project. Not affiliated with Embark Studios. In-game listings are for free giveaways and co-op coordination only.</footer>
+      {tab==='Settings'&&<>
+      <PageIntro title="Raider Workbench" kicker="CUSTOMIZE YOUR TRACKER" desc="Make the whole Raider Exchange yours. Themes, fonts, backgrounds, card layout and interface colors are saved on this device."/>
+      <div className="theme-workbench panel">
+        <div className="theme-workbench-head"><div><p className="eyebrow">APPEARANCE PRESETS</p><h3>Choose your field aesthetic</h3></div><span className="theme-save-indicator">Auto-save on</span></div>
+        <div className="theme-preset-grid">
+          {Object.entries(THEME_PRESETS).map(([key,preset])=><button type="button" key={key} className={'theme-preset '+(theme.palette===key?'active':'')} onClick={()=>saveTheme({...preset,palette:key})}><span className="preset-swatch" style={{background:'linear-gradient(135deg,'+preset.accent+','+preset.accentSecondary+','+preset.background+')'}}/><b>{preset.label}</b><small>{preset.description}</small></button>)}
+        </div>
+        <div className="theme-setting-grid">
+          <label>Interface font<select value={theme.font} onChange={e=>saveTheme({...theme,font:e.target.value})}>{FONT_OPTIONS.map(font=><option value={font.value} key={font.value}>{font.label}</option>)}</select></label>
+          <label>Background style<select value={theme.backgroundMode} onChange={e=>saveTheme({...theme,backgroundMode:e.target.value})}><option value="game-art">ARC Raiders artwork</option><option value="custom">Custom image</option><option value="none">Solid color</option></select></label>
+          <label>Page background<input type="color" value={theme.background} onChange={e=>saveTheme({...theme,background:e.target.value})}/></label>
+          <label>Panel / card color<input type="color" value={theme.panel} onChange={e=>saveTheme({...theme,panel:e.target.value})}/></label>
+          <label>Border color<input type="color" value={theme.border} onChange={e=>saveTheme({...theme,border:e.target.value})}/></label>
+          <label>Primary accent / tabs<input type="color" value={theme.accent} onChange={e=>saveTheme({...theme,accent:e.target.value})}/></label>
+          <label>Secondary accent<input type="color" value={theme.accentSecondary} onChange={e=>saveTheme({...theme,accentSecondary:e.target.value})}/></label>
+          <label>Tertiary highlight<input type="color" value={theme.accentTertiary} onChange={e=>saveTheme({...theme,accentTertiary:e.target.value})}/></label>
+          <label>Main text color<input type="color" value={theme.text} onChange={e=>saveTheme({...theme,text:e.target.value})}/></label>
+          <label>Muted text color<input type="color" value={theme.muted} onChange={e=>saveTheme({...theme,muted:e.target.value})}/></label>
+          <label>Corner roundness · {theme.radius}px<input type="range" min="0" max="26" value={theme.radius} onChange={e=>saveTheme({...theme,radius:Number(e.target.value)})}/></label>
+          <label>Panel transparency · {theme.panelOpacity}%<input type="range" min="45" max="100" value={theme.panelOpacity} onChange={e=>saveTheme({...theme,panelOpacity:Number(e.target.value)})}/></label>
+          <label>Blueprint columns<select value={theme.columns} onChange={e=>saveTheme({...theme,columns:Number(e.target.value)})}>{[1,2,3,4].map(n=><option key={n} value={n}>{n} column{n===1?'':'s'}</option>)}</select></label>
+          <label>Blueprint card size<select value={theme.cardSize} onChange={e=>saveTheme({...theme,cardSize:e.target.value})}><option value="compact">Compact</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
+          <label>Background image URL<input type="url" placeholder="https://… image address" value={theme.backgroundUrl} onChange={e=>saveTheme({...theme,backgroundMode:'custom',backgroundImage:'',backgroundUrl:e.target.value})}/></label>
+          <label>Upload your own background<input type="file" accept="image/*" onChange={uploadBackground}/></label>
+          <label className="theme-check-setting"><input type="checkbox" checked={theme.glow} onChange={e=>saveTheme({...theme,glow:e.target.checked})}/> Accent glow effects</label>
+          <label className="theme-check-setting"><input type="checkbox" checked={theme.showBackdrop} onChange={e=>saveTheme({...theme,showBackdrop:e.target.checked})}/> Artwork backdrop overlay</label>
+        </div>
+        <div className="theme-workbench-actions">
+          <button type="button" className="primary" onClick={()=>{saveTheme(theme);setNotice('Appearance saved in this browser.')}}>Save appearance</button>
+          <button type="button" className="secondary" onClick={exportTheme}>Export theme</button>
+          <button type="button" className="secondary" onClick={()=>document.getElementById('theme-import-file')?.click()}>Import theme</button>
+          <input id="theme-import-file" type="file" accept="application/json,.json" hidden onChange={importTheme}/>
+          <button type="button" className="danger" onClick={()=>saveTheme(DEFAULT_THEME)}>Reset theme</button>
+        </div>
+        <p className="tiny">Theme and custom background are saved locally in this browser. Blueprint progress is saved separately to your Raider Exchange account in Supabase.</p>
+      </div>
+      <form className="panel settings-form" onSubmit={e=>{e.preventDefault();perform(async()=>{const {error}=await supabase.from('profiles').update({username:e.target.username.value,bio:e.target.bio.value}).eq('id',session.user.id);if(error)throw error})}}>
+        <h3>Player profile</h3>
+        <label>Player name<input name="username" required minLength="3" maxLength="24" defaultValue={profile?.username||''}/></label>
+        <label>Bio<textarea name="bio" rows="3" maxLength="300" defaultValue={profile?.bio||''}/></label>
+        <button className="primary">Save profile</button>
+        <p className="muted">Signed in as {session.user.email}</p>
+        <button type="button" className="danger" onClick={signOut}>Sign out</button>
+      </form>
+      <div className="panel settings-form"><h3>Report a safety concern</h3><form onSubmit={sendReport}>
+        <label>Listing (optional)<select value={reportDraft.listing_id} onChange={e=>setReportDraft({...reportDraft,listing_id:e.target.value})}><option value="">General concern</option>{listings.map(x=><option value={x.id} key={x.id}>{x.title}</option>)}</select></label>
+        <label>Reason<select value={reportDraft.reason} onChange={e=>setReportDraft({...reportDraft,reason:e.target.value})}>{['Scam or fraud','Harassment or threats','Misleading listing','Prohibited or unsafe item','Spam','Other safety concern'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label>Details<textarea required minLength="10" rows="3" value={reportDraft.details} onChange={e=>setReportDraft({...reportDraft,details:e.target.value})}/></label>
+        <button className="secondary">Send report</button>
+      </form></div>
+    </>}
+    {tab==='Credits'&&<>
+      <PageIntro title="Credits" kicker="COMMUNITY CONTRIBUTORS" desc="Recognition for the contributors credited to this Raider Exchange project."/>
+      <div className="credits-grid">
+        <article className="credits-card"><div className="credits-mark">JC</div><div><b>jwt-cxtxms</b><small>Project credits</small><a href="https://github.com/jwt-cxtxms" target="_blank" rel="noreferrer">View GitHub profile ↗</a></div></article>
+        <article className="credits-card"><div className="credits-mark">JW</div><div><b>jimmywangtang</b><small>Project credits</small><a href="https://github.com/jimmywangtang" target="_blank" rel="noreferrer">View GitHub profile ↗</a></div></article>
+      </div>
+    </>}
+    <footer>Independent community project. Not affiliated with Embark Studios. In-game listings are for free giveaways and co-op coordination only.</footer>
     </main>
   </div>
 }
