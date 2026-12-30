@@ -236,13 +236,17 @@ export default function App() {
   }
 
   async function toggleBlueprint(name) {
-    if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your account.');return}
+    if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your ExchangeVault account.');return}
     if(savingBlueprintNamesRef.current.has(name))return
-    const previous=blueprintRowsRef.current
-    const wasLearned=previous.some(row=>row.blueprint_name===name&&row.learned)
+    const currentRows=blueprintRowsRef.current
+    const previousRow=currentRows.find(row=>row.blueprint_name===name)||null
+    const wasLearned=Boolean(previousRow?.learned)
     const nextLearned=!wasLearned
     const row={user_id:session.user.id,blueprint_name:name,learned:nextLearned,updated_at:new Date().toISOString()}
-    const nextRows=[...previous.filter(item=>item.blueprint_name!==name),row]
+    const nextRows=[...currentRows.filter(item=>item.blueprint_name!==name),row]
+
+    // Update immediately and track the rollback for this card only, so another
+    // card can be toggled while this one is saving without losing its change.
     blueprintRowsRef.current=nextRows
     setBlueprints(nextRows)
     setBlueprintView('all')
@@ -260,8 +264,10 @@ export default function App() {
       setBlueprintSaveStatus('Saved to your account')
       setNotice(name+(nextLearned?' marked learned. Click again to remove its highlight.':' unmarked. Its highlight has been removed.'))
     }catch(error){
-      blueprintRowsRef.current=previous
-      setBlueprints(previous)
+      const rolledBack=blueprintRowsRef.current.filter(item=>item.blueprint_name!==name)
+      if(previousRow)rolledBack.push(previousRow)
+      blueprintRowsRef.current=rolledBack
+      setBlueprints(rolledBack)
       setBlueprintSaveStatus('Save failed')
       setNotice(error?.message||'Could not save this blueprint.')
     }finally{
