@@ -293,6 +293,6 @@ set role='admin'
 from auth.users u, public.exchangevault_settings s
 where p.id=u.id and s.setting_key='owner_email'
   and lower(u.email)=lower(s.setting_value)
-  and s.setting_value <> 'YOUR_OWNER_EMAIL@example.com';
+  and s.setting_value !~ '^YOUR_';
 
 notify pgrst, 'reload schema';
