@@ -179,3 +179,22 @@ $$;
 grant execute on function public.request_trade(uuid) to authenticated;
 grant execute on function public.respond_trade(uuid,text) to authenticated;
 grant execute on function public.close_trade(uuid,text) to authenticated;
+
+
+-- One-time reputation endorsements. Signup never grants reputation.
+create table if not exists public.rep_votes (
+  id uuid primary key default gen_random_uuid(),
+  giver_id uuid not null references public.profiles(id) on delete cascade,
+  receiver_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  constraint rep_no_self_vote check (giver_id <> receiver_id),
+  constraint rep_one_vote_per_pair unique (giver_id, receiver_id)
+);
+alter table public.rep_votes enable row level security;
+drop policy if exists "rep votes visible to authenticated" on public.rep_votes;
+create policy "rep votes visible to authenticated" on public.rep_votes
+  for select to authenticated using (true);
+drop policy if exists "raider gives own rep vote" on public.rep_votes;
+create policy "raider gives own rep vote" on public.rep_votes
+  for insert to authenticated with check (giver_id = auth.uid() and giver_id <> receiver_id);
+grant select, insert on public.rep_votes to authenticated;
