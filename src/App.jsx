@@ -538,7 +538,6 @@ export default function App() {
           </section>
         </div>
 
-details>
 
         <section className="bp-toolbar">
           <input className="bp-search" type="search" value={blueprintSearch} onChange={e=>setBlueprintSearch(e.target.value)} placeholder="Search blueprint name…" aria-label="Search blueprints"/>
