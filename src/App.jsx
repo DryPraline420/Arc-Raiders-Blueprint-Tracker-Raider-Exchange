@@ -11,7 +11,7 @@ const dateText = value => value ? new Date(value).toLocaleString() : ''
 const errText = e => e?.message || 'Something went wrong. Please try again.'
 
 function normalizeArcTrackerUserKey(value) {
-  return String(value ?? '').trim().replace(/^Bearer\\s+/i,'').replace(/^["']|["']$/g,'').replace(/[\\s\\u200B-\\u200D\\uFEFF]/g,'')
+  return String(value ?? '').trim().replace(/^Bearer\s+/i,'').replace(/^["']|["']$/g,'').replace(/[\s\u200B-\u200D\uFEFF]/g,'')
 }
 async function syncErrorMessage(error) {
   const response=error?.context
@@ -236,24 +236,6 @@ export default function App() {
     } finally {setReloadingBlueprints(false)}
   }
 
-  async function reloadCloudBlueprints() {
-    if(!session?.user||!supabase){setNotice('Sign in to reload cloud blueprint progress.');return}
-    setReloadingBlueprints(true);setNotice('')
-    try {
-      const {data,error}=await supabase.from('blueprint_progress').select('*')
-        .eq('user_id',session.user.id).order('updated_at',{ascending:false})
-      if(error) {
-        if(error.code==='42P01'||error.code==='PGRST205')throw new Error('Cloud progress table is missing. Run supabase/blueprint-progress-cloud-save.sql in the Supabase SQL Editor.')
-        throw error
-      }
-      setBlueprints(data||[])
-      const total=BLUEPRINTS.filter(item=>(data||[]).some(row=>row.blueprint_name===item.name&&row.learned)).length
-      setNotice('Cloud progress reloaded successfully: '+total+' of '+BLUEPRINTS.length+' learned.')
-    } catch(error) {
-      setNotice(error?.message||'Could not reload cloud blueprint progress.')
-    } finally {setReloadingBlueprints(false)}
-  }
-
   async function toggleBlueprint(name) {
     if(!session?.user||!supabase){setNotice('Sign in to save blueprint progress to your Raider account.');return}
     const nextLearned=!learned.has(name)
@@ -285,7 +267,7 @@ export default function App() {
         : 'This is not an ARC Tracker personal key. Create a key in ARC Tracker → Settings → Developer Access. A personal key starts with arc_u1_.')
       return
     }
-    if(userKey.length<16||/[^\\x21-\\x7E]/.test(userKey)){setNotice('The key looks incomplete. Paste the full arc_u1_ personal key without spaces or quotes.');return}
+    if(userKey.length<16||/[^\x21-\x7E]/.test(userKey)){setNotice('The key looks incomplete. Paste the full arc_u1_ personal key without spaces or quotes.');return}
     setSyncingBlueprints(true)
     try {
       const {data,error}=await supabase.functions.invoke('sync-arctracker',{body:{userKey}})

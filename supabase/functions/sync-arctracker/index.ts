@@ -15,8 +15,8 @@ Deno.serve(async(req)=>{
   const {data:{user},error:authError}=await sb.auth.getUser();
   if(authError||!user)return json({error:"Your Raider Exchange sign-in has expired. Sign in again."},401);
   let body:{userKey?:string};try{body=await req.json()}catch{return json({error:"Invalid sync request body."},400)}
-  const userKey=String(body.userKey||"").trim().replace(/^Bearer\\s+/i,"").replace(/[\\s\\u200B-\\u200D\\uFEFF]/g,"");
-  if(!userKey.startsWith("arc_u1_")||userKey.length<16||/[^\\x21-\\x7E]/.test(userKey)){
+  const userKey=String(body.userKey||"").trim().replace(/^Bearer\s+/i,"").replace(/[\s\u200B-\u200D\uFEFF]/g,"");
+  if(!userKey.startsWith("arc_u1_")||userKey.length<16||/[^\x21-\x7E]/.test(userKey)){
     return json({error:"Enter the full ARC Tracker personal key beginning with arc_u1_. The arc_k1_ key is the app key and belongs in Supabase secrets."},400);
   }
   try{
