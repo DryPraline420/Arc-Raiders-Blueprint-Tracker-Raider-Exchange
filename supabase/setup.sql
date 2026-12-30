@@ -308,9 +308,9 @@ create policy "profiles visible to community" on public.profiles for select to a
 drop policy if exists "profile owner update" on public.profiles;
 create policy "profile owner update" on public.profiles for update to authenticated using (auth.uid()=id) with check (auth.uid()=id);
 drop policy if exists "blueprint owner read" on public.blueprint_progress;
-create policy "blueprint owner read" on public.blueprint_progress for select to authenticated using (auth.uid()=coalesce(user_id,owner_id));
+create policy "blueprint owner read" on public.blueprint_progress for select to authenticated using (auth.uid()=user_id);
 drop policy if exists "blueprint owner write" on public.blueprint_progress;
-create policy "blueprint owner write" on public.blueprint_progress for all to authenticated using (auth.uid()=coalesce(user_id,owner_id)) with check (auth.uid()=coalesce(user_id,owner_id));
+create policy "blueprint owner write" on public.blueprint_progress for all to authenticated using (auth.uid()=user_id) with check (auth.uid()=user_id);
 drop policy if exists "active listings visible" on public.listings;
 create policy "active listings visible" on public.listings for select to authenticated using (status <> 'removed');
 drop policy if exists "listing owner insert" on public.listings;
