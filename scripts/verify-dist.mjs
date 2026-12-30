@@ -14,7 +14,7 @@ for (const [category, expected] of Object.entries(BLUEPRINT_CATEGORY_COUNTS)) {
 
 for (const [name,url] of Object.entries(BLUEPRINT_IMAGES)) {
   if (!BLUEPRINTS.some(item=>item.name===name)) throw new Error(`Artwork mapped to unknown blueprint: ${name}`)
-  if (!/\\/[^/]+_blueprint\\.png$/i.test(url)) throw new Error(`Only ARC Raiders blueprint-card art is allowed for ${name}: ${url}`)
+  if (!url.endsWith('_blueprint.png')) throw new Error(`Only ARC Raiders blueprint-card art is allowed for ${name}: ${url}`)
 }
 
 const html = readFileSync('dist/index.html','utf8')
