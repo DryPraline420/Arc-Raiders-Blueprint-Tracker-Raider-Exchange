@@ -135,7 +135,7 @@ export const QUESTS = [
   ...hidden.map(([name,trader,map,after],index)=>({
     id:name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),
     order:rows.length+index+1,step:null,name,trader,map,
-    prerequisites:after==='Nothing Ventured'?['Nothing Ventured']:[],hidden:true,unlockNote:after
+    prerequisites:after==='Nothing Ventured'?['Nothing Ventured']:[],hidden:true,unlockNote:after==='Nothing Ventured'?'':after
   }))
 ]
 export const QUEST_DATA_SOURCE='https://ggforums.com/trackers/arc-raiders/quests'

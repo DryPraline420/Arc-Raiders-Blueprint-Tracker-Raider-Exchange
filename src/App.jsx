@@ -745,7 +745,7 @@ export default function App() {
 
       {tab==='Workbenches'&&<>
         <PageIntro title="Workshop upgrades" kicker="SPERANZA WORKSHOP" desc="Track every material needed to upgrade your stations. Mark a level complete when you have finished it; check off materials as you collect them. Progress saves to your Raider account."/>
-        <div className="progress-panel"><span>Completed station levels</span><b>{completedWorkbenchLevels} / {totalWorkbenchLevels}</b><div className="bp-progress-track"><i style={{width:Math.round(completedWorkbenchLevels/totalWorkbenchLevels*100)+'%'}}/></div><small>{WORKBENCHES.length} stations · Gunsmith and Research Station upgrade through level 4 · Other stations through level 3</small></div>
+        <div className="progress-panel"><span>Completed station levels</span><b>{completedWorkbenchLevels} / {totalWorkbenchLevels}</b><div className="bp-progress-track"><i style={{width:Math.round(completedWorkbenchLevels/totalWorkbenchLevels*100)+'%'}}/></div><small>{WORKBENCHES.length} stations · Basic Workbench is level 1 · Gunsmith and Research Station cap at level 4 · Gear, Medical, Explosives, Utility and Refiner cap at level 3</small></div>
         <div className="workbench-grid">
           {WORKBENCHES.map(station=>{
             const saved=workbenchProgress.find(row=>row.station_key===station.key)||{completed_levels:[],checked_materials:{}}
