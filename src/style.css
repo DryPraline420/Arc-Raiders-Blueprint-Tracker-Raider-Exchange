@@ -320,3 +320,86 @@
 @keyframes blueprint-flip-two{0%{transform:rotateX(0) rotateY(0)}50%{transform:rotateX(180deg) rotateY(18deg)}100%{transform:rotateX(360deg) rotateY(0)}}
 @media(max-width:1050px){.workbench-grid{grid-template-columns:1fr}.material-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.workbench-head{padding:12px;gap:10px}.workbench-image{width:74px;height:74px;flex-basis:74px}.workbench-title strong{font-size:16px}.material-list{grid-template-columns:1fr}.quest-card{grid-template-columns:26px minmax(0,1fr)}.quest-status{grid-column:2}.live-summary{align-items:flex-start;gap:14px;padding:14px}.live-pulse{width:92px;min-width:92px;height:100px}.quest-progress{grid-template-columns:1fr}.quest-progress-bar{grid-column:1}.visitor-online{font-size:8px}}
+
+
+/* Fixed ExchangeVault navigation: the page content scrolls, the tabs stay in reach. */
+.app>.sidebar{
+  position:fixed;
+  inset:0 auto 0 0;
+  width:245px;
+  height:100vh;
+  height:100dvh;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  overscroll-behavior:contain;
+  z-index:30;
+}
+.app>.sidebar .sidebar-nav{
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  gap:2px;
+  min-height:0;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#536447 transparent;
+}
+.app>.sidebar .side-profile{
+  flex:0 0 auto;
+  margin-top:auto;
+  position:relative;
+  z-index:2;
+}
+.app>.content{
+  position:relative;
+  margin-left:245px;
+  min-width:0;
+  min-height:100vh;
+}
+/* The original compact breakpoint narrows the rail. Keep the content aligned. */
+@media(max-width:1000px) and (min-width:701px){
+  .app>.sidebar{width:205px}
+  .app>.content{margin-left:205px}
+}
+/* On phones, keep the navigation pinned at the top as a horizontal tab rail. */
+@media(max-width:700px){
+  .app>.sidebar{
+    position:sticky;
+    inset:auto;
+    top:0;
+    width:auto;
+    height:auto;
+    max-height:none;
+    display:block;
+    padding:10px 12px;
+    overflow:visible;
+    background:color-mix(in srgb,var(--panel-base,#141a13) 96%,transparent);
+    border-right:0;
+    border-bottom:1px solid var(--border-color,#2d382a);
+    backdrop-filter:blur(16px);
+  }
+  .app>.sidebar .brand{margin:0 0 8px 3px}
+  .app>.sidebar .sidebar-nav{
+    display:flex;
+    flex-direction:row;
+    gap:5px;
+    overflow-x:auto;
+    overflow-y:hidden;
+    scrollbar-width:thin;
+    padding-bottom:2px;
+  }
+  .app>.sidebar .nav-caption{display:none}
+  .app>.sidebar .nav-item{
+    display:inline-flex;
+    flex:0 0 auto;
+    white-space:nowrap;
+    padding:8px 10px;
+    font-size:11px;
+    margin:0;
+  }
+  .app>.sidebar .side-profile{display:none}
+  .app>.content{margin:0;padding:18px;min-height:calc(100vh - 120px)}
+}
