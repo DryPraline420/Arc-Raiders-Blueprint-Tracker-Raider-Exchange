@@ -1,16 +1,21 @@
-import { createClient } from '@supabase/supabase-js'
-
-const url = import.meta.env.VITE_SUPABASE_URL?.trim()
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim()
-const looksConfigured = Boolean(
-  url && key &&
-  /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) &&
-  !url.includes('YOUR_PROJECT') &&
-  !key.includes('YOUR_SUPABASE') &&
-  !key.includes('YOUR_ANON')
-)
-
-export const isSupabaseConfigured = looksConfigured
-export const supabase = looksConfigured ? createClient(url, key, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
-}) : null
+name: Build website
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build production website
+        run: npm run build
