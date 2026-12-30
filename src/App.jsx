@@ -782,16 +782,16 @@ export default function App() {
       {tab==='Questline'&&<>
         <PageIntro title="Full questline" kicker="RAIDER CAMPAIGN LOG" desc="Track the main ARC Raiders quest progression from the opening missions to the end of the current quest tree. Prerequisites and map notes are shown on each entry; completion is saved to your account."/>
         <div className="quest-progress panel"><div><small>QUESTS COMPLETED</small><strong>{completedQuestCount} / {QUESTS.length}</strong></div><div className="quest-progress-bar"><i style={{width:Math.round(completedQuestCount/QUESTS.length*100)+'%'}}/></div><span>{Math.round(completedQuestCount/QUESTS.length*100)}% campaign log complete · {QUESTS.filter(q=>q.hidden).length} hidden quests included</span></div>
-        <div className="quest-toolbar"><input type="search" value={questSearch} onChange={e=>setQuestSearch(e.target.value)} placeholder="Search quests, traders or maps…"/><select value={questTrader} onChange={e=>setQuestTrader(e.target.value)}>{questTraders.map(name=><option key={name}>{name}</option>)}</select><label><input type="checkbox" checked={showHiddenQuests} onChange={e=>setShowHiddenQuests(e.target.checked)}/> Include hidden quests</label></div>
+        <div className="quest-toolbar"><input type="search" value={questSearch} onChange={e=>setQuestSearch(e.target.value)} placeholder="Search quests, traders or maps…"/><select value={questTrader} onChange={e=>setQuestTrader(e.target.value)}>{questTraders.map(name=><option key={name}>{name}</option>)}</select><label><input type="checkbox" checked={showHiddenQuests} onChange={e=>setShowHiddenQuests(e.target.checked)}/> Include special quests</label></div>
         <div className="quest-list">{filteredQuests.map(quest=>{
           const done=completedQuestIds.has(quest.id)
           return <article className={'quest-card'+(done?' completed':'')+(quest.hidden?' hidden-quest':'')} key={quest.id}>
             <label className="quest-check"><input type="checkbox" checked={done} disabled={savingQuestIds.has(quest.id)} onChange={()=>toggleQuest(quest)}/><span>{done?'✓':''}</span></label>
-            <div className="quest-info"><div className="quest-kicker"><span>{quest.hidden?'HIDDEN QUEST':'QUEST '+String(quest.order).padStart(3,'0')}</span><span>{quest.step?'PROGRESSION '+quest.step:'SECRET'}</span></div><h3>{quest.name}</h3><p>{quest.trader} · {quest.map}</p>{quest.prerequisites?.length>0&&<small>Unlocks after: {quest.prerequisites.join(' · ')}</small>}{quest.unlockNote&&<small>{quest.unlockNote}</small>}</div>
+            <div className="quest-info"><div className="quest-kicker"><span>{quest.hidden?'SPECIAL QUEST':'QUEST '+String(quest.order).padStart(3,'0')}</span><span>{quest.step?'PROGRESSION '+quest.step:'SECRET'}</span></div><h3>{quest.name}</h3><p>{quest.trader} · {quest.map}</p>{quest.prerequisites?.length>0&&<small>Unlocks after: {quest.prerequisites.join(' · ')}</small>}{quest.unlockNote&&<small>{quest.unlockNote}</small>}</div>
             <span className="quest-status">{done?'DONE':savingQuestIds.has(quest.id)?'SAVING':'OPEN'}</span>
           </article>
         })}{!filteredQuests.length&&<Empty text="No quests match those filters."/>}</div>
-        <p className="tiny">Quest unlocks can be affected by new patches and alternate quest branches. The checklist is flexible: you can mark any entry complete manually. Quest reference: <a href="https://www.boostbasegg.com/arc-raiders/guides/quest-list" target="_blank" rel="noreferrer">current ARC Raiders quest list ↗</a>.</p>
+        <p className="tiny">Quest unlocks can be affected by new patches and alternate quest branches. The checklist is flexible: you can mark any entry complete manually. Quest reference: <a href="https://ggforums.com/trackers/arc-raiders/quests" target="_blank" rel="noreferrer">full current quest tracker, objectives and rewards ↗</a>.</p>
       </>}
 
 

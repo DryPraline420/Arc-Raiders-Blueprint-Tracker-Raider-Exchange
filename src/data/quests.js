@@ -7,7 +7,7 @@ const rows = [
 [3,'Off The Radar','Shani','Any map',['Clearer Skies','Trash Into Treasure']],
 [4,'A Bad Feeling','Celeste','Any map',['Off The Radar']],
 [4,'Exploring Pendola Pass','Celeste','Pendola Pass',['Off The Radar']],
-[4,'Clean Hands','Nomadic Envoys','Pendola Pass',['Off The Radar']],
+[4,'Clean Hands','Cassio (Nomadic Envoys)','Pendola Pass',['Off The Radar']],
 [4,'Shoring Up Defenses','Apollo','Riven Tides',['Off The Radar']],
 [4,'Boarding The Frigate','Celeste','Frigate',['Off The Radar']],
 [4,'Sizing Things Up','Celeste','Pendola Pass',['Off The Radar']],
@@ -20,7 +20,7 @@ const rows = [
 [5,'Reduced to Rubble','Shani','The Blue Gate',['A First Foothold']],
 [5,'In My Image','Lance','Stella Montis',['A Bad Feeling']],
 [5,'Wires Crossed','Celeste','The Blue Gate, Spaceport, Buried City',['Exploring Pendola Pass']],
-[5,'Taking Stock','Nomadic Envoys','Stella Montis, Spaceport, Dam Battlegrounds, Buried City',['Clean Hands']],
+[5,'Taking Stock','Cassio (Nomadic Envoys)','Stella Montis, Spaceport, Dam Battlegrounds, Buried City',['Clean Hands']],
 [5,'Tracks Of The Beast','Shani','Pendola Pass',['Exploring Pendola Pass']],
 [5,"Celeste's Childhood Drawings",'Lance','Riven Tides',['Shoring Up Defenses']],
 [5,'Disrupting The Frigate','Celeste','Frigate',['Boarding The Frigate']],
@@ -30,7 +30,7 @@ const rows = [
 [6,'With A Trace','Shani','The Blue Gate',['Reduced to Rubble']],
 [6,'Cold Storage','Shani','Stella Montis',['In My Image']],
 [6,'Ruins And Reverberations','Celeste','Pendola Pass',['Wires Crossed']],
-[6,'A Path Not Yours','Nomadic Envoys','The Blue Gate',['Taking Stock']],
+[6,'A Path Not Yours','Cassio (Nomadic Envoys)','The Blue Gate',['Taking Stock']],
 [6,'Collision Course','Tian Wen','Any map',['Safe Passage']],
 [6,'Bait, Fetch, Blast','Apollo','Pendola Pass',['Tracks Of The Beast']],
 [6,'Belly Of The Beast','Shani','Pendola Pass',['Sizing Things Up','Tracks Of The Beast']],
@@ -40,7 +40,7 @@ const rows = [
 [7,'Sparks Fly','Apollo','Any map',['What Goes Around']],
 [7,'The Clean Dream','Apollo','Spaceport, The Blue Gate',['With A Trace']],
 [7,'Snap And Salvage','Tian Wen','Stella Montis',['Cold Storage']],
-[7,'Divided','Nomadic Envoys','Pendola Pass',['Ruins And Reverberations','A Path Not Yours']],
+[7,'Divided','Cassio (Nomadic Envoys)','Pendola Pass',['Ruins And Reverberations','A Path Not Yours']],
 [8,'Dormant Barons','Shani','Dam Battlegrounds, Spaceport, The Blue Gate',['The Trifecta','Greasing Her Palms']],
 [8,"Doctor's Orders",'Lance','Any map',['Greasing Her Palms']],
 [8,'Dust On The Wires','Shani','Spaceport',['The Trifecta']],
@@ -123,8 +123,8 @@ const rows = [
 [36,'When Everything Falls','Shani','Spaceport',['Empathetic Prototypes']]
 ]
 const hidden = [
-['The First Nomads','Shani','Spaceport, The Blue Gate, Stella Montis','Hidden trigger'],
-['Nothing Ventured','Apollo','Any map','Hidden'],
+['The First Nomads','Shani','Not confirmed','Available from the start'],
+['Nothing Ventured','Apollo','Not confirmed','Available from the start'],
 ['Nothing Gained','Apollo','Any map','Nothing Ventured']
 ]
 export const QUESTS = [
@@ -138,4 +138,4 @@ export const QUESTS = [
     prerequisites:after==='Hidden'?[]:[after],hidden:true,unlockNote:after
   }))
 ]
-export const QUEST_DATA_SOURCE='https://www.boostbasegg.com/arc-raiders/guides/quest-list'
+export const QUEST_DATA_SOURCE='https://ggforums.com/trackers/arc-raiders/quests'
