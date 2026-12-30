@@ -13,7 +13,7 @@ export const WORKBENCHES = [
       {level:1,materials:[['Metal Parts',20],['Rubber Parts',30]]},
       {level:2,materials:[['Rusted Tools',3],['Mechanical Components',5],['Wasp Driver',8]]},
       {level:3,materials:[['Rusted Gear',3],['Advanced Mechanical Components',5],['Sentinel Firing Core',4]]},
-      {level:4,materials:[['Radial Presses',3],['Magnetic Accelerator',3],['Emperor Modulator',1]],note:'Requires the Outpost with 4 rooms.'}
+      {level:4,materials:[['Radial Press',3],['Magnetic Accelerator',3],['Emperor Modulator',1]],note:'Requires the Outpost with 4 rooms.'}
     ]
   },
   {
@@ -68,11 +68,11 @@ export const WORKBENCHES = [
       {level:1,materials:[['Mini Pump',3],['Planks',35],['Battered Paperback',5]],note:'Requires the Outpost with 1 room.'},
       {level:2,materials:[['Calculator',3],['Raider Logbook',3],['Skulker Targeter',5]],note:'Requires the Outpost with 2 rooms.'},
       {level:3,materials:[['Differential Microphone',3],['Exodus Technical Handbook',3],['Bully Fragmenter',6]],note:'Requires the Outpost with 3 rooms.'},
-      {level:4,materials:[['Thermal Shaker',3],['ARC Data Module',3],['Frigate Inductor',1]],note:'Requires the Outpost with the matching room count: 1 room.'}
+      {level:4,materials:[['Thermal Shaker',3],['ARC Data Module',3],['Frigate Inductor',1]],note:'Requires the Outpost with 4 rooms.'}
     ]
   }
 ]
 
 export const WORKBENCH_DATA_SOURCE = 'https://ggforums.com/trackers/arc-raiders/quests'
 export const WORKBENCH_IMAGE_CREDIT = 'https://www.allthings.how/arc-raiders-how-to-get-the-research-station/'
-export const WORKBENCH_IMAGE_SOURCE = 'https://arcraiders.wiki/wiki/Category:Workshop_images'
+export const WORKBENCH_IMAGE_SOURCE = 'https://www.allthings.how/arc-raiders-how-to-get-the-research-station/'
