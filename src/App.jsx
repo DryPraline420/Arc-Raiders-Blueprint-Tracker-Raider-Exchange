@@ -466,7 +466,7 @@ export default function App() {
     const next={
       user_id:session.user.id,quest_id:quest.id,completed,
       completed_at:completed?new Date().toISOString():null,
-      completed_objectives:completed?objectiveTreeTaskIds(quest.details?.objectiveTree):(previous?.completed_objectives||[]),
+      completed_objectives:completed?objectiveTreeTaskIds(quest.details?.objectiveTree):[],
       updated_at:new Date().toISOString()
     }
     await persistQuestRow(quest,next)
@@ -710,7 +710,7 @@ export default function App() {
 
   if(!configured) return <Setup />
   if(sessionLoading) return <div className="auth-page"><section className="auth-card"><Brand/><p className="eyebrow">RESTORING YOUR ACCOUNT</p><h1>Opening ExchangeVault…</h1><p>Your blueprints, workbench upgrades, quest log, listings, trades and messages are loading.</p></section></div>
-  if(!session) return <div className="auth-page"><form className="auth-card" onSubmit={signInOrUp}><Brand/><p className="eyebrow">COMMUNITY NETWORK</p><h1>{authMode==='signin'?'Welcome back to ExchangeVault, Raider.':'Create your ExchangeVault account.'}</h1><p>Public sign-up is open to every Raider — no invite or manual approval is required. Create an account to save blueprints, quests, workbench upgrades and community activity across devices.</p>{authMode==='signup'&&<label>Player name<input required minLength="3" maxLength="24" value={auth.username} onChange={e=>setAuth({...auth,username:e.target.value})}/></label>}<label>Email<input type="email" required value={auth.email} onChange={e=>setAuth({...auth,email:e.target.value})}/></label><label>Password<input type="password" required minLength="8" value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})}/></label><button className="primary full" disabled={busy}>{authMode==='signin'?'Sign in':'Create account'}</button><button type="button" className="text-button full" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?'Need an account? Sign up':'Already registered? Sign in'}</button><p className="fine">ARC Raiders ExchangeVault is an independent community project and is not affiliated with Embark Studios.</p></form>{notice&&<div className="toast">{notice}</div>}</div>
+  if(!session) return <div className="auth-page"><form className="auth-card" onSubmit={signInOrUp}><Brand/><p className="eyebrow">COMMUNITY NETWORK</p><h1>{authMode==='signin'?'Welcome back to ExchangeVault, Raider.':'Create your ExchangeVault account.'}</h1><p>Public sign-up is open to every Raider — no invite or manual approval is required. Create an account to save blueprints, quests, workbench upgrades and community activity across devices.</p>{authMode==='signup'&&<label>Player name<input required minLength="3" maxLength="24" value={auth.username} onChange={e=>setAuth({...auth,username:e.target.value})}/></label>}<label>Email<input type="email" required value={auth.email} onChange={e=>setAuth({...auth,email:e.target.value})}/></label><label>Password<input type="password" required minLength="8" value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})}/></label><button className="primary full" disabled={busy}>{authMode==='signin'?'Sign in':'Create account'}</button><button type="button" className="text-button full" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?'Need an account? Sign up':'Already registered? Sign in'}</button><p className="fine">ARC Raiders ExchangeVault is an independent community project and is not affiliated with Embark Studios.</p></form>{notice&&<div className="toast">{notice}</div>}<div className="site-presence-footer auth-presence-footer" aria-live="polite"><span className="site-presence-indicator"/><strong>{liveVisitorCount}</strong><span>Raiders viewing ExchangeVault now</span><small>Anonymous live count</small></div></div>
 
   const imageSource = theme.backgroundMode==='custom'
     ? (theme.backgroundImage || (theme.backgroundUrl?.startsWith('https://')?theme.backgroundUrl:''))
@@ -971,8 +971,8 @@ export default function App() {
         <div><p className="eyebrow">NEED A HAND, RAIDER?</p><b>Find guides, ask questions and squad up.</b><small>Join the ARC Raiders ExchangeVault Discord community for game help, updates and community discussion.</small></div>
         <a className="primary" href="https://discord.gg/cnEuFMJDqW" target="_blank" rel="noreferrer">Join Discord ↗</a>
       </section>
-      <div className="site-presence-footer" aria-live="polite"><span className="site-presence-indicator"/><strong>{liveVisitorCount}</strong><span>Raiders viewing ExchangeVault now</span><small>Anonymous live count · no visitor history</small>{isExchangeVaultOwner&&<button type="button" className="secondary small" onClick={()=>setTab('Live Feed')}>Open owner live feed</button>}</div>
       <footer>ARC Raiders ExchangeVault is an independent community project and is not affiliated with Embark Studios. In-game listings are for free giveaways and co-op coordination only.</footer>
+      <div className="site-presence-footer" aria-live="polite"><span className="site-presence-indicator"/><strong>{liveVisitorCount}</strong><span>Raiders viewing ExchangeVault now</span><small>Anonymous live count · no visitor history</small>{isExchangeVaultOwner&&<button type="button" className="secondary small" onClick={()=>setTab('Live Feed')}>Open owner live feed</button>}</div>
     </main>
   </div>
 }
