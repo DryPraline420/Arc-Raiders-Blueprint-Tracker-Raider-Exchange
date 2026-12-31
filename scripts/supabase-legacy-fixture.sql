@@ -9,14 +9,14 @@ create table auth.users (
 );
 create or replace function auth.uid()
 returns uuid language sql stable
-as $
+as $$
   select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
-$;
+$$;
 create or replace function auth.jwt()
 returns jsonb language sql stable
-as $
+as $$
   select jsonb_build_object('email',current_setting('request.jwt.claim.email',true))
-$;
+$$;
 
 insert into auth.users(id,email,raw_user_meta_data) values
 ('00000000-0000-0000-0000-000000000001','lopezfabian2375@gmail.com','{"username":"VaultOwner"}'::jsonb),
