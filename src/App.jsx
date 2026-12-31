@@ -68,7 +68,7 @@ function MatrixRain({settings}) {
     }
     resize();window.addEventListener('resize',resize)
     const speed=Math.max(1,Math.min(10,Number(settings.matrixSpeed)||4))
-    const opacity=Math.max(.04,Math.min(.7,Number(settings.matrixOpacity)||.22))
+    const opacity=Math.max(.04,Math.min(.85,(Number(settings.matrixOpacity)||.32)*1.35))
     const draw=time=>{
       frame=requestAnimationFrame(draw)
       if(time-lastPaint<Math.max(18,110-speed*9))return
@@ -84,7 +84,7 @@ function MatrixRain({settings}) {
     frame=requestAnimationFrame(draw)
     return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',resize);context.clearRect(0,0,width,height)}
   },[settings?.matrixEnabled,settings?.matrixSpeed,settings?.matrixGlyphSet,settings?.matrixEmoji,settings?.matrixOpacity,settings?.matrixDensity])
-  return settings?.matrixEnabled?<canvas className="matrix-rain" aria-hidden="true"/>:null
+  return settings?.matrixEnabled?<canvas ref={canvasRef} className="matrix-rain" aria-hidden="true"/>:null
 }
 
 const dateText = value => value ? new Date(value).toLocaleString() : ''

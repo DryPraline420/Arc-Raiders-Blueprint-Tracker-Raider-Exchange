@@ -403,3 +403,43 @@
   .app>.sidebar .side-profile{display:none}
   .app>.content{margin:0;padding:18px;min-height:calc(100vh - 120px)}
 }
+
+/* Matrix rain sits below the app chrome and remains non-interactive. */
+.app{position:relative;isolation:isolate}
+.matrix-rain{
+  position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;
+  display:block;z-index:0;pointer-events:none;mix-blend-mode:screen;opacity:1;
+}
+.matrix-active>.sidebar,.matrix-active>.content{position:relative;z-index:1}
+.matrix-active>.sidebar{background:rgba(20,26,19,.76);backdrop-filter:blur(7px)}
+.matrix-active>.content{background:transparent}
+.matrix-active .hero,
+.matrix-active .stat,
+.matrix-active .quick-card,
+.matrix-active .panel,
+.matrix-active .listing-card,
+.matrix-active .trade-card,
+.matrix-active .review-card,
+.matrix-active .report-row,
+.matrix-active .bp-stats,
+.matrix-active .bp-card,
+.matrix-active .workbench-card,
+.matrix-active .workbench-level,
+.matrix-active .quest-progress,
+.matrix-active .quest-card,
+.matrix-active .quest-detail-panel,
+.matrix-active .live-summary,
+.matrix-active .visitor-row,
+.matrix-active .theme-workbench,
+.matrix-active .settings-form,
+.matrix-active .discord-banner{
+  background-color:color-mix(in srgb,var(--panel-base) 76%,transparent)!important;
+  backdrop-filter:blur(3px);
+}
+.matrix-active .bp-toolbar,.matrix-active .bp-section-head{
+  background-color:color-mix(in srgb,var(--panel-base) 60%,transparent)
+}
+.matrix-active .nav-item{background-color:transparent}
+.matrix-active .nav-item.selected,.matrix-active .nav-item:hover{
+  background-color:color-mix(in srgb,var(--accent) 22%,transparent)
+}

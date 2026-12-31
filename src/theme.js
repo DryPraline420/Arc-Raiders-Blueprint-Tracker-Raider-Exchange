@@ -6,7 +6,7 @@ export const DEFAULT_THEME = {
   panelOpacity:96,radius:10,columns:3,cardSize:'normal',
   backgroundMode:'game-art',backgroundUrl:'',backgroundImage:'',
   showBackdrop:true,glow:true,
-  matrixEnabled:false,matrixSpeed:4,matrixGlyphSet:'matrix',matrixEmoji:'⚔️🔧🛠️🛰️🧪🧬💊⚡🔋',matrixOpacity:0.22,matrixDensity:1
+  matrixEnabled:false,matrixSpeed:4,matrixGlyphSet:'matrix',matrixEmoji:'⚔️🔧🛠️🛰️🧪🧬💊⚡🔋',matrixOpacity:0.32,matrixDensity:1
 }
 
 export const FONT_OPTIONS = [
