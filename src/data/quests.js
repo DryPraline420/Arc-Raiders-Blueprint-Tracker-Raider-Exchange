@@ -1,4 +1,4 @@
-import { QUEST_DETAILS } from './quest-details.js'
+import { QUEST_DETAILS, QUEST_DETAILS_SNAPSHOT, QUEST_DETAILS_PATCH } from './quest-details.js'
 
 // Quest dependency catalog verified against current community quest trackers in December 2026.
 // The 120 main-tree quests are ordered by unlock depth; the final 3 entries are hidden quests.
@@ -147,3 +147,4 @@ export const QUESTS = QUESTS_BASE.map(quest=>({
 export const QUEST_DATA_SOURCE='https://ggforums.com/trackers/arc-raiders/quests'
 export const QUEST_DETAILS_SOURCE='https://github.com/djuvinall/arc-raiders-data'
 export const QUEST_DETAILS_LICENSE='CC BY-SA 4.0'
+export { QUEST_DETAILS_SNAPSHOT, QUEST_DETAILS_PATCH }
