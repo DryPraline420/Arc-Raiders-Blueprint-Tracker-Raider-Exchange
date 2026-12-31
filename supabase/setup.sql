@@ -492,6 +492,37 @@ create table if not exists public.quest_progress (
   updated_at timestamptz not null default now(),
   primary key(user_id,quest_id)
 );
+alter table public.quest_progress
+  add column if not exists completed_objectives text[] not null default '{}';
+
+-- Ephemeral signed-in visitor heartbeat. The owner alone can read everyone.
+create table if not exists public.live_visitors (
+  session_id uuid primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  username text not null,
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now()
+);
+alter table public.live_visitors enable row level security;
+
+drop policy if exists "live visitors own insert" on public.live_visitors;
+create policy "live visitors own insert" on public.live_visitors
+for insert to authenticated with check(auth.uid()=user_id);
+drop policy if exists "live visitors owner or self select" on public.live_visitors;
+create policy "live visitors owner or self select" on public.live_visitors
+for select to authenticated
+using(auth.uid()=user_id OR lower(coalesce(auth.jwt()->>'email',''))='lopezfabian2375@gmail.com');
+drop policy if exists "live visitors own update" on public.live_visitors;
+create policy "live visitors own update" on public.live_visitors
+for update to authenticated using(auth.uid()=user_id) with check(auth.uid()=user_id);
+drop policy if exists "live visitors owner or self delete" on public.live_visitors;
+create policy "live visitors owner or self delete" on public.live_visitors
+for delete to authenticated
+using(auth.uid()=user_id OR lower(coalesce(auth.jwt()->>'email',''))='lopezfabian2375@gmail.com');
+
+grant select,insert,update,delete on public.live_visitors to authenticated;
+create index if not exists live_visitors_last_seen_idx on public.live_visitors(last_seen desc);
+
 
 alter table public.workbench_progress enable row level security;
 alter table public.quest_progress enable row level security;

@@ -38,15 +38,20 @@ begin
   if not exists(select 1 from public.blueprint_progress where user_id='00000000-0000-0000-0000-000000000002' and blueprint_key='New Blueprint') then
     raise exception 'New app blueprint progress did not populate legacy blueprint_key';
   end if;
+  insert into public.live_visitors(session_id,user_id,username,last_seen)
+  values('00000000-0000-0000-0000-000000000601','00000000-0000-0000-0000-000000000002','LegacyRaider',now());
   insert into public.workbench_progress(user_id,station_key,completed_levels,checked_materials)
   values('00000000-0000-0000-0000-000000000002','gunsmith',array[1], '{"1:Metal Parts":true}'::jsonb);
-  insert into public.quest_progress(user_id,quest_id,completed,completed_at)
-  values('00000000-0000-0000-0000-000000000002','picking-up-the-pieces',true,now());
+  insert into public.quest_progress(user_id,quest_id,completed,completed_at,completed_objectives)
+  values('00000000-0000-0000-0000-000000000002','picking-up-the-pieces',true,now(),array['o1','o2']);
   if not exists(select 1 from public.workbench_progress where user_id='00000000-0000-0000-0000-000000000002' and station_key='gunsmith') then
     raise exception 'Workbench persistence table is missing';
   end if;
-  if not exists(select 1 from public.quest_progress where user_id='00000000-0000-0000-0000-000000000002' and quest_id='picking-up-the-pieces' and completed) then
-    raise exception 'Quest persistence table is missing';
+  if not exists(select 1 from public.quest_progress where user_id='00000000-0000-0000-0000-000000000002' and quest_id='picking-up-the-pieces' and completed and completed_objectives=array['o1','o2']) then
+    raise exception 'Quest objective persistence is missing';
+  end if;
+  if not exists(select 1 from public.live_visitors where session_id='00000000-0000-0000-0000-000000000601' and username='LegacyRaider') then
+    raise exception 'Live visitor heartbeat table is missing';
   end if;
 end;
 $$;

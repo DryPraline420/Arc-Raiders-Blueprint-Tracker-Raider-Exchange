@@ -29,7 +29,9 @@ Supabase is the shared source of truth, keyed to each signed-in account:
 - Reviews and reputation: linked to participant account IDs.
 - Reports and profiles: linked to the same auth account.
 
-Players sign in with the same account on another browser or device and ExchangeVault restores their profile, blueprints, listings, trades, messages, reviews and reputation. Use **Refresh data** to reload all workspace sections.
+Public registration is open to every visitor; there is no invitation list or owner approval step. Anyone can reach the website and create an account using the sign-up form. Supabase email confirmation may still be required if enabled in Authentication settings. Signing in is required for saved progression and community features.
+
+Players sign in with the same account on another browser or device and ExchangeVault restores their profile, blueprints, workbench levels and materials, quest/objective progress, listings, trades, messages, reviews and reputation. Use **Refresh data** to reload all workspace sections.
 
 Blueprint progress also has **Save progress (.json)** and **Load progress (.json)** as an optional portable checklist backup. JSON is a manual backup/restore option; cloud account saving remains automatic. There is no ARC Tracker key or sync option.
 

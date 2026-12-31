@@ -1,3 +1,5 @@
+import { QUEST_DETAILS } from './quest-details.js'
+
 // Quest dependency catalog verified against current community quest trackers in December 2026.
 // The 120 main-tree quests are ordered by unlock depth; the final 3 entries are hidden quests.
 const rows = [
@@ -127,7 +129,7 @@ const hidden = [
 ['Nothing Ventured','Apollo','Not confirmed','Available from the start'],
 ['Nothing Gained','Apollo','Any map','Nothing Ventured']
 ]
-export const QUESTS = [
+const QUESTS_BASE = [
   ...rows.map(([step,name,trader,map,prerequisites],index)=>({
     id:name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),
     order:index+1,step,name,trader,map,prerequisites,hidden:false
@@ -138,4 +140,10 @@ export const QUESTS = [
     prerequisites:after==='Nothing Ventured'?['Nothing Ventured']:[],hidden:true,unlockNote:after==='Nothing Ventured'?'':after
   }))
 ]
+export const QUESTS = QUESTS_BASE.map(quest=>({
+  ...quest,
+  details:QUEST_DETAILS[quest.name.toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')]||null
+}))
 export const QUEST_DATA_SOURCE='https://ggforums.com/trackers/arc-raiders/quests'
+export const QUEST_DETAILS_SOURCE='https://github.com/djuvinall/arc-raiders-data'
+export const QUEST_DETAILS_LICENSE='CC BY-SA 4.0'
