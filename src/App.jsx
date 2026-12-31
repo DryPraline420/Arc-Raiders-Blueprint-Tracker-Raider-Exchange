@@ -53,7 +53,7 @@ function MatrixRain({settings}) {
     let width=0,height=0,drops=[],frame=0,lastPaint=0
     const glyphSets={matrix:'アカサタナハマヤラワ012345789ABCDEFGHIJKLMNOPQRSTUVWXYZ$+-*/=%',numbers:'0123456789',symbols:'!@#$%^&*()_+-=[]{}<>?/\\|',emoji:Array.from(settings.matrixEmoji||'⚔️🔧🛠️🛰️🧪🧬💊⚡🔋').join('')}
     const glyphs=settings.matrixGlyphSet==='emoji'
-      ? (settings.matrixEmoji||'⚔️ 🔧 🛠️ 🛰️ 🧪 🧬 💊 ⚡ 🔋').split(/[\\s,]+/).filter(Boolean)
+      ? (settings.matrixEmoji||'⚔️ 🔧 🛠️ 🛰️ 🧪 🧬 💊 ⚡ 🔋').split(/[\s,]+/).filter(Boolean)
       : Array.from(glyphSets[settings.matrixGlyphSet]||glyphSets.matrix)
     const resize=()=>{
       const ratio=Math.min(window.devicePixelRatio||1,2)
