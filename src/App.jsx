@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { configured, supabase } from './supabase'
 import { BLUEPRINTS, BLUEPRINT_IMAGES } from './data/blueprints.js'
 import { WORKBENCHES } from './data/workbenches.js'
-import { QUESTS } from './data/quests.js'
+import { QUESTS, QUEST_DETAILS_SNAPSHOT, QUEST_DETAILS_PATCH } from './data/quests.js'
 import { DEFAULT_THEME, THEME_PRESETS, FONT_OPTIONS, FONT_STACKS, loadSavedTheme } from './theme.js'
 
 const NAV = ['Overview','Blueprints','Workbenches','Questline','Live Feed','ExchangeVault','My Trades','Messages','Reputation','Moderation','Settings','Credits']
@@ -52,16 +52,19 @@ function MatrixRain({settings}) {
     if(!context)return
     let width=0,height=0,drops=[],frame=0,lastPaint=0
     const glyphSets={matrix:'アカサタナハマヤラワ012345789ABCDEFGHIJKLMNOPQRSTUVWXYZ$+-*/=%',numbers:'0123456789',symbols:'!@#$%^&*()_+-=[]{}<>?/\\|',emoji:Array.from(settings.matrixEmoji||'⚔️🔧🛠️🛰️🧪🧬💊⚡🔋').join('')}
-    const glyphs=Array.from(glyphSets[settings.matrixGlyphSet]||glyphSets.matrix)
+    const glyphs=settings.matrixGlyphSet==='emoji'
+      ? (settings.matrixEmoji||'⚔️ 🔧 🛠️ 🛰️ 🧪 🧬 💊 ⚡ 🔋').split(/[\\s,]+/).filter(Boolean)
+      : Array.from(glyphSets[settings.matrixGlyphSet]||glyphSets.matrix)
     const resize=()=>{
       const ratio=Math.min(window.devicePixelRatio||1,2)
       width=window.innerWidth;height=window.innerHeight
       canvas.width=Math.floor(width*ratio);canvas.height=Math.floor(height*ratio)
       canvas.style.width=width+'px';canvas.style.height=height+'px'
       context.setTransform(ratio,0,0,ratio,0,0)
-      const fontSize=17, density=Math.max(.35,Number(settings.matrixDensity)||1)
-      const columns=Math.ceil(width/fontSize*density)
-      drops=Array.from({length:columns},()=>Math.random()*-Math.max(2,height/fontSize))
+      const fontSize=17, density=Math.max(.35,Math.min(1.6,Number(settings.matrixDensity)||1))
+      const columnSpacing=fontSize/density
+      const columns=Math.ceil(width/columnSpacing)
+      drops=Array.from({length:columns},()=>Math.random()*Math.max(2,height/fontSize))
     }
     resize();window.addEventListener('resize',resize)
     const speed=Math.max(1,Math.min(10,Number(settings.matrixSpeed)||4))
@@ -73,7 +76,7 @@ function MatrixRain({settings}) {
       context.fillStyle='rgba(3,8,6,0.12)';context.fillRect(0,0,width,height)
       context.font='15px monospace';context.fillStyle='rgba(105,255,145,'+opacity+')'
       for(let i=0;i<drops.length;i++){
-        context.fillText(glyphs[Math.floor(Math.random()*glyphs.length)]||'0',i*17,drops[i]*17)
+        context.fillText(glyphs[Math.floor(Math.random()*glyphs.length)]||'0',i*(17/Math.max(.35,Number(settings.matrixDensity)||1)),drops[i]*17)
         if(drops[i]*17>height&&Math.random()>.972)drops[i]=0
         drops[i]+=.55+speed*.13
       }
@@ -109,7 +112,9 @@ export default function App() {
   const [questSearch,setQuestSearch] = useState('')
   const [questTrader,setQuestTrader] = useState('All')
   const [showHiddenQuests,setShowHiddenQuests] = useState(true)
-  const [visitors,setVisitors] = useState([])
+  const [liveVisitorCount,setLiveVisitorCount] = useState(0)
+  const [liveVisitorRows,setLiveVisitorRows] = useState([])
+  const [expandedQuestIds,setExpandedQuestIds] = useState({})
   const savingBlueprintNamesRef = useRef(new Set())
   const [savingBlueprints,setSavingBlueprints] = useState(new Set())
   const [listings,setListings] = useState([])
@@ -242,30 +247,74 @@ export default function App() {
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),7000);return ()=>clearTimeout(timer)},[notice])
 
 
+  // Public realtime presence shares only anonymous session tokens and an aggregate count.
   useEffect(()=>{
     if(!supabase)return
     let alive=true
     const token=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random().toString(36).slice(2)
-    const viewerKey=(session?.user?.id||'guest')+':'+token
-    const channel=supabase.channel('exchangevault-live-visitors',{config:{presence:{key:viewerKey}}})
-    const syncVisitors=()=>{
+    const channel=supabase.channel('exchangevault-live-visitors',{config:{presence:{key:token}}})
+    const syncCount=()=>{
       if(!alive)return
       const state=channel.presenceState()
-      const found=Object.entries(state).flatMap(([key,metas])=>(metas||[]).map(meta=>({
-        id:meta.viewer_key||key,username:meta.display_name||'Guest Raider',
-        joined_at:meta.joined_at||null,kind:meta.kind==='member'?'Member':'Guest'
-      })))
-      setVisitors([...new Map(found.map(item=>[item.id,item])).values()].sort((a,b)=>String(a.joined_at||'').localeCompare(String(b.joined_at||''))))
+      setLiveVisitorCount(Object.values(state).reduce((total,metas)=>total+(metas||[]).length,0))
     }
-    channel.on('presence',{event:'sync'},syncVisitors)
+    channel.on('presence',{event:'sync'},syncCount)
     channel.subscribe(async status=>{
       if(status==='SUBSCRIBED'){
-        await channel.track({viewer_key:viewerKey,display_name:profile?.username||'Guest Raider',kind:session?.user?'member':'guest',joined_at:new Date().toISOString()})
-        syncVisitors()
+        await channel.track({session_token:token,kind:'viewer'})
+        syncCount()
       }
     })
-    return ()=>{alive=false;supabase.removeChannel(channel)}
+    return ()=>{alive=false;setLiveVisitorCount(0);supabase.removeChannel(channel)}
+  },[session?.user?.id])
+
+  const isExchangeVaultOwner=String(session?.user?.email||'').trim().toLowerCase()==='lopezfabian2375@gmail.com'
+
+  // Signed-in visitor heartbeat. Only a public display name is stored, never an email address.
+  useEffect(()=>{
+    if(!supabase||!session?.user?.id||!profile?.username)return
+    const sessionId=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random().toString(36).slice(2)
+    const firstSeen=new Date().toISOString()
+    let stopped=false
+    const heartbeat=async()=>{
+      if(stopped)return
+      const {error}=await supabase.from('live_visitors').upsert({
+        session_id:sessionId,user_id:session.user.id,username:profile.username,
+        first_seen:firstSeen,last_seen:new Date().toISOString()
+      },{onConflict:'session_id'})
+      if(error&&error.code!=='42P01'&&error.code!=='PGRST205')setNotice('Live visitor status could not be updated: '+error.message)
+    }
+    const removeHeartbeat=()=>{void supabase.from('live_visitors').delete().eq('session_id',sessionId)}
+    heartbeat()
+    const interval=setInterval(heartbeat,25000)
+    window.addEventListener('pagehide',removeHeartbeat)
+    return ()=>{
+      stopped=true;clearInterval(interval);window.removeEventListener('pagehide',removeHeartbeat);removeHeartbeat()
+    }
   },[session?.user?.id,profile?.username])
+
+  // The detailed list is queried only for the configured owner; RLS enforces the same rule.
+  useEffect(()=>{
+    if(!supabase||!isExchangeVaultOwner){setLiveVisitorRows([]);return}
+    let alive=true
+    const loadLiveVisitors=async()=>{
+      const cutoff=new Date(Date.now()-90000).toISOString()
+      const {data,error}=await supabase.from('live_visitors')
+        .select('session_id,username,first_seen,last_seen')
+        .gte('last_seen',cutoff).order('last_seen',{ascending:false}).limit(300)
+      if(!alive)return
+      if(error){setNotice('Owner live feed could not load: '+error.message);return}
+      setLiveVisitorRows(data||[])
+      await supabase.from('live_visitors').delete().lt('last_seen',cutoff)
+    }
+    loadLiveVisitors()
+    const interval=setInterval(loadLiveVisitors,15000)
+    return ()=>{alive=false;clearInterval(interval)}
+  },[isExchangeVaultOwner])
+
+  useEffect(()=>{
+    if(tab==='Live Feed'&&!isExchangeVaultOwner)setTab('Overview')
+  },[tab,isExchangeVaultOwner])
 
   const learned = useMemo(()=>new Set(blueprints.filter(b=>b.learned).map(b=>b.blueprint_name)),[blueprints])
   const learnedCount = BLUEPRINTS.filter(b=>learned.has(b.name)).length
@@ -316,7 +365,7 @@ export default function App() {
       if(authMode==='signup') {
         const {error}=await supabase.auth.signUp({email:auth.email,password:auth.password,options:{data:{username:auth.username}}})
         if(error) throw error
-        setNotice('Account created. Check your email if confirmation is enabled, then sign in.')
+        setNotice('Your account request was accepted. If email confirmation is enabled in Supabase, verify your email and then sign in. No invitation or owner approval is required.')
       } else {
         const {error}=await supabase.auth.signInWithPassword({email:auth.email,password:auth.password})
         if(error) throw error
@@ -389,13 +438,11 @@ export default function App() {
     }finally{savingWorkbenchRef.current.delete(stationKey);setSavingWorkbenchKeys(new Set(savingWorkbenchRef.current))}
   }
 
-  async function toggleQuest(quest) {
+  async function persistQuestRow(quest,next) {
     if(!session?.user||!supabase){setNotice('Sign in to save quest progress to your Raider account.');return}
     if(savingQuestRef.current.has(quest.id))return
     const before=questRowsRef.current
     const previous=before.find(row=>row.quest_id===quest.id)||null
-    const completed=!Boolean(previous?.completed)
-    const next={user_id:session.user.id,quest_id:quest.id,completed,completed_at:completed?new Date().toISOString():null,updated_at:new Date().toISOString()}
     questRowsRef.current=[...before.filter(row=>row.quest_id!==quest.id),next]
     setQuestProgress(questRowsRef.current)
     savingQuestRef.current.add(quest.id);setSavingQuestIds(new Set(savingQuestRef.current))
@@ -407,7 +454,37 @@ export default function App() {
       if(previous)rollback.push(previous)
       questRowsRef.current=rollback;setQuestProgress(rollback)
       setNotice(error?.message||'Could not save quest progress.')
-    }finally{savingQuestRef.current.delete(quest.id);setSavingQuestIds(new Set(savingQuestRef.current))}
+    }finally{
+      savingQuestRef.current.delete(quest.id);setSavingQuestIds(new Set(savingQuestRef.current))
+    }
+  }
+
+  async function toggleQuest(quest) {
+    if(!session?.user||!supabase){setNotice('Sign in to save quest progress to your Raider account.');return}
+    const previous=questRowsRef.current.find(row=>row.quest_id===quest.id)||null
+    const completed=!Boolean(previous?.completed)
+    const next={
+      user_id:session.user.id,quest_id:quest.id,completed,
+      completed_at:completed?new Date().toISOString():null,
+      completed_objectives:completed?objectiveTreeTaskIds(quest.details?.objectiveTree):(previous?.completed_objectives||[]),
+      updated_at:new Date().toISOString()
+    }
+    await persistQuestRow(quest,next)
+  }
+
+  async function toggleQuestObjective(quest,objectiveId) {
+    if(!session?.user||!supabase){setNotice('Sign in to save quest progress to your Raider account.');return}
+    const previous=questRowsRef.current.find(row=>row.quest_id===quest.id)||null
+    const checkedIds=new Set(previous?.completed_objectives||[])
+    if(checkedIds.has(objectiveId))checkedIds.delete(objectiveId);else checkedIds.add(objectiveId)
+    const completed=objectiveTreeIsComplete(quest.details?.objectiveTree,checkedIds)
+    const next={
+      user_id:session.user.id,quest_id:quest.id,completed,
+      completed_at:completed?new Date().toISOString():null,
+      completed_objectives:[...checkedIds],
+      updated_at:new Date().toISOString()
+    }
+    await persistQuestRow(quest,next)
   }
 
   function activateBlueprint(name) {
@@ -633,7 +710,7 @@ export default function App() {
 
   if(!configured) return <Setup />
   if(sessionLoading) return <div className="auth-page"><section className="auth-card"><Brand/><p className="eyebrow">RESTORING YOUR ACCOUNT</p><h1>Opening ExchangeVault…</h1><p>Your blueprints, workbench upgrades, quest log, listings, trades and messages are loading.</p></section></div>
-  if(!session) return <div className="auth-page"><form className="auth-card" onSubmit={signInOrUp}><Brand/><p className="eyebrow">COMMUNITY NETWORK</p><h1>{authMode==='signin'?'Welcome back to ExchangeVault, Raider.':'Create your ExchangeVault account.'}</h1><p>Save blueprints, posts, trades and messages under one account across devices.</p>{authMode==='signup'&&<label>Player name<input required minLength="3" maxLength="24" value={auth.username} onChange={e=>setAuth({...auth,username:e.target.value})}/></label>}<label>Email<input type="email" required value={auth.email} onChange={e=>setAuth({...auth,email:e.target.value})}/></label><label>Password<input type="password" required minLength="8" value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})}/></label><button className="primary full" disabled={busy}>{authMode==='signin'?'Sign in':'Create account'}</button><button type="button" className="text-button full" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?'Need an account? Sign up':'Already registered? Sign in'}</button><p className="fine">ARC Raiders ExchangeVault is an independent community project and is not affiliated with Embark Studios.</p></form>{notice&&<div className="toast">{notice}</div>}</div>
+  if(!session) return <div className="auth-page"><form className="auth-card" onSubmit={signInOrUp}><Brand/><p className="eyebrow">COMMUNITY NETWORK</p><h1>{authMode==='signin'?'Welcome back to ExchangeVault, Raider.':'Create your ExchangeVault account.'}</h1><p>Public sign-up is open to every Raider — no invite or manual approval is required. Create an account to save blueprints, quests, workbench upgrades and community activity across devices.</p>{authMode==='signup'&&<label>Player name<input required minLength="3" maxLength="24" value={auth.username} onChange={e=>setAuth({...auth,username:e.target.value})}/></label>}<label>Email<input type="email" required value={auth.email} onChange={e=>setAuth({...auth,email:e.target.value})}/></label><label>Password<input type="password" required minLength="8" value={auth.password} onChange={e=>setAuth({...auth,password:e.target.value})}/></label><button className="primary full" disabled={busy}>{authMode==='signin'?'Sign in':'Create account'}</button><button type="button" className="text-button full" onClick={()=>setAuthMode(authMode==='signin'?'signup':'signin')}>{authMode==='signin'?'Need an account? Sign up':'Already registered? Sign in'}</button><p className="fine">ARC Raiders ExchangeVault is an independent community project and is not affiliated with Embark Studios.</p></form>{notice&&<div className="toast">{notice}</div>}</div>
 
   const imageSource = theme.backgroundMode==='custom'
     ? (theme.backgroundImage || (theme.backgroundUrl?.startsWith('https://')?theme.backgroundUrl:''))
@@ -662,9 +739,9 @@ export default function App() {
     backgroundSize:'cover',
     colorScheme:theme.palette==='bright-ui'?'light':'dark'
   }
-  return <div className="app" data-palette={theme.palette} style={{...themeStyle,...appBackgroundStyle}}>
+  return <div className={'app'+(theme.matrixEnabled?' matrix-active':'')} data-palette={theme.palette} style={{...themeStyle,...appBackgroundStyle}}>
     <MatrixRain settings={theme}/>
-    <aside className="sidebar"><Brand/><nav className="sidebar-nav" aria-label="Main navigation"><div className="nav-caption">COMMAND</div>{NAV.filter(x=>x!=='Moderation'||profile?.role==='admin').map((x,i)=><button key={x} className={tab===x?'nav-item selected':'nav-item'} onClick={()=>setTab(x)}><span>{NAV_ICONS[x]}</span>{x==='ExchangeVault'?'ARC Raiders ExchangeVault':x}</button>)}</nav><div className="side-profile"><div className="avatar">{(profile?.username||'R').slice(0,1).toUpperCase()}</div><div><b>{profile?.username||'Raider'}</b><small>{profile?.role==='admin'?'Administrator':'Community member'}</small></div><button title="Sign out" onClick={signOut}>↪</button></div></aside>
+    <aside className="sidebar"><Brand/><nav className="sidebar-nav" aria-label="Main navigation"><div className="nav-caption">COMMAND</div>{NAV.filter(x=>(x!=='Moderation'||profile?.role==='admin')&&(x!=='Live Feed'||isExchangeVaultOwner)).map((x,i)=><button key={x} className={tab===x?'nav-item selected':'nav-item'} onClick={()=>setTab(x)}><span>{NAV_ICONS[x]}</span>{x==='ExchangeVault'?'ARC Raiders ExchangeVault':x}</button>)}</nav><div className="side-profile"><div className="avatar">{(profile?.username||'R').slice(0,1).toUpperCase()}</div><div><b>{profile?.username||'Raider'}</b><small>{profile?.role==='admin'?'Administrator':'Community member'}</small></div><button title="Sign out" onClick={signOut}>↪</button></div></aside>
     <main className="content"><header className="topbar"><div><p className="eyebrow">ARC RAIDERS COMMUNITY NETWORK</p><h2>{tab}</h2></div><div className="topbar-actions"><button type="button" className="secondary small" onClick={refreshWorkspace} disabled={workspaceLoading}>{workspaceLoading?'Refreshing…':'↻ Refresh data'}</button><div className="user-chip"><span className="online"/> {profile?.username||session.user.email}</div></div></header>
       {notice&&<div className="notice" role="status">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
       {tab==='Overview'&&<><section className="hero"><div><p className="eyebrow">WELCOME BACK, RAIDER</p><h1>Stay ready.<br/><em>Know your loot.</em></h1><p>Your hub for blueprint progress, community giveaways and squad coordination.</p><button className="primary" onClick={()=>setTab('Blueprints')}>Continue tracking →</button></div><div className="hero-symbol">AV<span>EXCHANGEVAULT</span></div></section><div className="stats"><Stat label="Blueprints learned" value={learnedCount+' / '+BLUEPRINTS.length} detail={progress+'% collection progress'}/><Stat label="Open listings" value={listings.filter(x=>x.status==='open').length} detail="Community posts"/><Stat label="Active trades" value={activeTrades.length} detail="Requests and accepted trades"/><Stat label="Your reviews" value={reviews.filter(x=>x.reviewee_id===session.user.id).length} detail="Community feedback"/></div><div className="section-heading"><div><p className="eyebrow">QUICK ACCESS</p><h3>Choose your next move</h3></div></div><div className="quick-grid"><Quick title="Blueprint tracker" desc="Mark learned recipes and follow your collection." onClick={()=>setTab('Blueprints')}/><Quick title="Browse ExchangeVault" desc="Explore giveaways, fan items and squad posts." onClick={()=>setTab('ExchangeVault')}/><Quick title="Trade desk" desc="Manage requests, listing locks and completions." onClick={()=>setTab('My Trades')}/></div></>}
@@ -781,27 +858,46 @@ export default function App() {
 
       {tab==='Questline'&&<>
         <PageIntro title="Full questline" kicker="RAIDER CAMPAIGN LOG" desc="Track the main ARC Raiders quest progression from the opening missions to the end of the current quest tree. Prerequisites and map notes are shown on each entry; completion is saved to your account."/>
-        <div className="quest-progress panel"><div><small>QUESTS COMPLETED</small><strong>{completedQuestCount} / {QUESTS.length}</strong></div><div className="quest-progress-bar"><i style={{width:Math.round(completedQuestCount/QUESTS.length*100)+'%'}}/></div><span>{Math.round(completedQuestCount/QUESTS.length*100)}% campaign log complete · {QUESTS.filter(q=>q.hidden).length} hidden quests included</span></div>
+        <div className="quest-progress panel"><div><small>QUESTS COMPLETED</small><strong>{completedQuestCount} / {QUESTS.length}</strong></div><div className="quest-progress-bar"><i style={{width:Math.round(completedQuestCount/QUESTS.length*100)+'%'}}/></div><span>{Math.round(completedQuestCount/QUESTS.length*100)}% campaign log complete · {QUESTS.filter(q=>q.hidden).length} special quests included</span></div>
         <div className="quest-toolbar"><input type="search" value={questSearch} onChange={e=>setQuestSearch(e.target.value)} placeholder="Search quests, traders or maps…"/><select value={questTrader} onChange={e=>setQuestTrader(e.target.value)}>{questTraders.map(name=><option key={name}>{name}</option>)}</select><label><input type="checkbox" checked={showHiddenQuests} onChange={e=>setShowHiddenQuests(e.target.checked)}/> Include special quests</label></div>
         <div className="quest-list">{filteredQuests.map(quest=>{
           const done=completedQuestIds.has(quest.id)
+          const saved=questProgress.find(row=>row.quest_id===quest.id)
+          const checkedIds=new Set(saved?.completed_objectives||[])
+          const expanded=Boolean(expandedQuestIds[quest.id])
+          const objectiveIds=objectiveTreeTaskIds(quest.details?.objectiveTree)
+          const checkedCount=objectiveIds.filter(id=>checkedIds.has(id)).length
           return <article className={'quest-card'+(done?' completed':'')+(quest.hidden?' hidden-quest':'')} key={quest.id}>
             <label className="quest-check"><input type="checkbox" checked={done} disabled={savingQuestIds.has(quest.id)} onChange={()=>toggleQuest(quest)}/><span>{done?'✓':''}</span></label>
-            <div className="quest-info"><div className="quest-kicker"><span>{quest.hidden?'SPECIAL QUEST':'QUEST '+String(quest.order).padStart(3,'0')}</span><span>{quest.step?'PROGRESSION '+quest.step:'SECRET'}</span></div><h3>{quest.name}</h3><p>{quest.trader} · {quest.map}</p>{quest.prerequisites?.length>0&&<small>Unlocks after: {quest.prerequisites.join(' · ')}</small>}{quest.unlockNote&&<small>{quest.unlockNote}</small>}</div>
+            <div className="quest-info">
+              <div className="quest-kicker"><span>{quest.hidden?'SPECIAL QUEST':'QUEST '+String(quest.order).padStart(3,'0')}</span><span>{quest.step?'PROGRESSION '+quest.step:'SECRET'}</span></div>
+              <h3>{quest.name}</h3><p>{quest.trader} · {quest.map}</p>
+              {quest.prerequisites?.length>0&&<small>Unlocks after: {quest.prerequisites.join(' · ')}</small>}
+              {quest.unlockNote&&<small>{quest.unlockNote}</small>}
+              <div className="quest-detail-toolbar"><span>{checkedCount}/{objectiveIds.length} objective steps checked</span><button type="button" className="secondary small" onClick={()=>setExpandedQuestIds(old=>({...old,[quest.id]:!old[quest.id]}))}>{expanded?'Hide full instructions':'Show full instructions'}</button></div>
+              {expanded&&<div className="quest-detail-panel">
+                {quest.details?.objectiveTree?<div className="quest-objective-tree"><QuestObjectiveNode node={quest.details.objectiveTree} checkedIds={checkedIds} onToggle={id=>toggleQuestObjective(quest,id)} disabled={savingQuestIds.has(quest.id)}/></div>:<p className="quest-detail-missing">Detailed objective instructions are not available in the current source snapshot.</p>}
+                <div className="quest-requirements-grid">
+                  <section><h4>HAND-IN ITEMS</h4>{quest.details?.requiredItems?.length?<ul>{quest.details.requiredItems.map(item=><li key={item.itemId}>{item.name} <b>× {item.qty}</b></li>)}</ul>:<p>No separate hand-in items are listed in this source snapshot.</p>}</section>
+                  <section><h4>QUEST REWARDS</h4>{quest.details?.rewards?.length?<ul>{quest.details.rewards.map(item=><li key={item.itemId}>{item.name} <b>× {item.qty}</b></li>)}</ul>:<p>Reward data not listed.</p>}{quest.details?.xp>0&&<p className="quest-xp">XP reward: <b>{quest.details.xp.toLocaleString()}</b></p>}</section>
+                </div>
+                <p className="quest-source-note">Objective dataset snapshot {QUEST_DETAILS_SNAPSHOT} · game patch {QUEST_DETAILS_PATCH}. Later patches may change steps; verify updates in-game.</p>
+              </div>}
+            </div>
             <span className="quest-status">{done?'DONE':savingQuestIds.has(quest.id)?'SAVING':'OPEN'}</span>
           </article>
         })}{!filteredQuests.length&&<Empty text="No quests match those filters."/>}</div>
-        <p className="tiny">Quest unlocks can be affected by new patches and alternate quest branches. The checklist is flexible: you can mark any entry complete manually. Quest reference: <a href="https://ggforums.com/trackers/arc-raiders/quests" target="_blank" rel="noreferrer">full current quest tracker, objectives and rewards ↗</a>.</p>
+        <p className="tiny">Quest unlocks can be affected by new patches and alternate quest branches. The checklist is flexible: you can mark any entry complete manually. Quest count and trader assignments: <a href="https://ggforums.com/trackers/arc-raiders/quests" target="_blank" rel="noreferrer">current quest tracker ↗</a>. Detailed objectives, hand-in items and rewards: <a href="https://github.com/djuvinall/arc-raiders-data" target="_blank" rel="noreferrer">arc-raiders-data dataset ↗</a> (CC BY-SA 4.0; snapshot 2026-11-15 / game patch 2.4.1). Later patches may change objectives; verify updates in-game.</p>
       </>}
 
 
-      {tab==='Live Feed'&&<>
-        <PageIntro title="Live visitor feed" kicker="EXCHANGEVAULT PRESENCE" desc="See Raiders currently viewing the website. Presence is temporary and updates in real time; visitor emails and private account details are never shown here."/>
-        <div className="live-summary panel"><div className="live-pulse"><span/><b>{visitors.length}</b><small>ON THIS WEBSITE NOW</small></div><div><h3>Active visitors</h3><p>People who have an open ExchangeVault session at this moment.</p><small>Live presence · updates automatically · guests may appear without signing in</small></div></div>
-        <div className="visitor-feed">{visitors.map(visitor=><article className="visitor-row" key={visitor.id}><span className="visitor-avatar">{visitor.username.slice(0,1).toUpperCase()}</span><div><b>{visitor.username}</b><small>{visitor.kind} · viewing ExchangeVault</small></div><span className="visitor-online"><i/> ONLINE</span></article>)}{!visitors.length&&<Empty text="No other visitors are showing right now. Keep this tab open and the live visitor list will populate as people visit."/>}</div>
-        <p className="tiny">This is a live presence list, not a permanent page-view history. A visitor disappears after closing the site or losing their connection.</p>
+      {tab==='Live Feed'&&isExchangeVaultOwner&&<>
+        <PageIntro title="Live visitor feed" kicker="OWNER-ONLY PRESENCE" desc="Private visitor view for the configured ExchangeVault owner. Only the owner email can open this page; other players see only the anonymous live count in the footer."/>
+        <div className="live-summary panel"><div className="live-pulse"><span/><b>{liveVisitorRows.length}</b><small>ACTIVE SIGNED-IN RAIDERS</small></div><div><h3>Current authenticated visitors</h3><p>Visitors with an active account heartbeat in the last 90 seconds.</p><small>Private owner view · updates every 15 seconds · email addresses are never shown</small></div></div>
+        <div className="visitor-feed">{liveVisitorRows.map(visitor=><article className="visitor-row" key={visitor.session_id}><span className="visitor-avatar">{visitor.username.slice(0,1).toUpperCase()}</span><div><b>{visitor.username}</b><small>Signed-in Raider · last seen {dateText(visitor.last_seen)}</small></div><span className="visitor-online"><i/> ONLINE</span></article>)}{!liveVisitorRows.length&&<Empty text="No signed-in visitors are active right now. Open the site in another browser or ask a Raider to sign in."/>}</div>
+        <p className="tiny">Presence is temporary. Entries expire after 90 seconds without a heartbeat and are not kept as a browsing history.</p>
       </>}
-
+      
 {tab==='ExchangeVault'&&<><PageIntro title="ARC Raiders ExchangeVault" kicker="COMMUNITY BOARD" desc="Browse community posts and coordinate with other Raiders."/><div className="exchange-layout"><div><div className="toolbar"><input placeholder="Search listings…" value={search} onChange={e=>setSearch(e.target.value)}/><select value={filter} onChange={e=>setFilter(e.target.value)}>{['All','In-game','Real-world','Squad'].map(x=><option key={x}>{x}</option>)}</select></div><div className="listing-grid">{openListings.map(x=><article className="listing-card" key={x.id}><div className="listing-meta">{x.category} · {x.listing_type}<small>{dateText(x.created_at)}</small></div><h3>{x.title}</h3>{x.item_name&&<b>{x.item_name}</b>}<p>{x.description}</p>{x.trade_notes&&<p className="muted">{x.trade_notes}</p>}<div className="listing-footer"><span>by {x.profiles?.username||'Raider'}</span>{x.user_id!==session.user.id&&<button className="primary small" onClick={()=>requestTrade(x.id)}>Contact owner</button>}</div></article>)}{!openListings.length&&<Empty text="No matching community listings yet."/>}</div></div><form className="panel post-form" onSubmit={publishListing}><p className="eyebrow">CREATE A POST</p><h3>Post to ExchangeVault</h3><label>Title<input required maxLength="100" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><div className="two"><label>Category<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value})}><option>Real-world</option><option>In-game</option><option>Squad</option></select></label><label>Type<select value={draft.listing_type} onChange={e=>setDraft({...draft,listing_type:e.target.value})}><option>Offering</option><option>Looking for</option><option>Looking for players</option></select></label></div><label>Item / subject<input maxLength="80" value={draft.item_name} onChange={e=>setDraft({...draft,item_name:e.target.value})}/></label><label>Description<textarea required minLength="10" maxLength="1500" rows="4" value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label><label>Notes (optional)<textarea rows="2" maxLength="700" value={draft.trade_notes} onChange={e=>setDraft({...draft,trade_notes:e.target.value})}/></label><p className="tiny">In-game posts are only for free giveaways and co-op. Never offer or request anything of value for in-game items or accounts. Real-world posts are for legitimate fan items only; no payments or escrow are processed here.</p><button className="primary full" disabled={busy}>Publish listing</button></form></div></>}
       {tab==='My Trades'&&<><PageIntro title="Your trades" kicker="TRADE DESK" desc="Accepting a request locks its listing until completion or cancellation."/><div className="trade-list">{trades.map(t=><div className="trade-card" key={t.id}><div><b>{t.listings?.title||'Community trade'}</b><p>{t.owner_id===session.user.id?'Incoming request':'Outgoing request'} · {dateText(t.created_at)}</p></div><span className={'status '+t.status}>{t.status}</span><div className="actions">{t.status==='pending'&&t.owner_id===session.user.id&&<><button className="primary small" onClick={()=>tradeAction(t.id,'accepted')}>Accept & lock</button><button className="secondary small" onClick={()=>tradeAction(t.id,'declined')}>Decline</button></>}{t.status==='pending'&&t.requester_id===session.user.id&&<button className="secondary small" onClick={()=>tradeAction(t.id,'cancelled')}>Cancel</button>}{t.status==='accepted'&&<><button className="secondary small" onClick={()=>{setSelectedTrade(t.id);setTab('Messages')}}>Message</button><button className="primary small" onClick={()=>tradeAction(t.id,'completed')}>Mark completed</button><button className="secondary small" onClick={()=>tradeAction(t.id,'cancelled')}>Cancel</button></>}</div></div>)}{!trades.length&&<Empty text="No trade requests yet. Browse the exchange to get started."/>}</div></>}
       {tab==='Messages'&&<><PageIntro title="Trade messages" kicker="PRIVATE CHAT" desc="Conversations are limited to the two participants of each trade."/><div className="messages-layout"><div className="thread-list">{activeTrades.map(t=><button className={currentTrade?.id===t.id?'thread active':'thread'} key={t.id} onClick={()=>setSelectedTrade(t.id)}><b>{t.listings?.title||'Community trade'}</b><small>{t.status} · {t.id.slice(0,8)}</small></button>)}{!activeTrades.length&&<p className="muted">No active trade conversations.</p>}</div><div className="panel chat">{currentTrade?<><div className="chat-head"><b>{currentTrade.listings?.title||'Trade conversation'}</b><small>{currentTrade.status}</small></div><div className="chat-body">{messages.filter(m=>m.trade_id===currentTrade.id).map(m=><div className={m.sender_id===session.user.id?'bubble mine':'bubble'} key={m.id}><small>{m.profiles?.username||'Raider'} · {dateText(m.created_at)}</small><p>{m.body}</p></div>)}</div><form className="chat-send" onSubmit={sendMessage}><input placeholder="Write a message…" value={messageDraft} onChange={e=>setMessageDraft(e.target.value)}/><button className="primary" disabled={busy||!messageDraft.trim()}>Send</button></form></>:<Empty text="Choose an active trade to open its conversation."/>}</div></div></>}
@@ -875,8 +971,41 @@ export default function App() {
         <div><p className="eyebrow">NEED A HAND, RAIDER?</p><b>Find guides, ask questions and squad up.</b><small>Join the ARC Raiders ExchangeVault Discord community for game help, updates and community discussion.</small></div>
         <a className="primary" href="https://discord.gg/cnEuFMJDqW" target="_blank" rel="noreferrer">Join Discord ↗</a>
       </section>
+      <div className="site-presence-footer" aria-live="polite"><span className="site-presence-indicator"/><strong>{liveVisitorCount}</strong><span>Raiders viewing ExchangeVault now</span><small>Anonymous live count · no visitor history</small>{isExchangeVaultOwner&&<button type="button" className="secondary small" onClick={()=>setTab('Live Feed')}>Open owner live feed</button>}</div>
       <footer>ARC Raiders ExchangeVault is an independent community project and is not affiliated with Embark Studios. In-game listings are for free giveaways and co-op coordination only.</footer>
     </main>
+  </div>
+}
+
+function objectiveTreeIsComplete(node,checkedIds) {
+  if(!node)return true
+  if(node.type==='task')return Boolean(node.optional||checkedIds.has(node.id))
+  const children=node.children||[]
+  if(!children.length)return true
+  if(node.mode==='any')return children.some(child=>objectiveTreeIsComplete(child,checkedIds))
+  return children.every(child=>objectiveTreeIsComplete(child,checkedIds))
+}
+function objectiveTreeTaskIds(node) {
+  if(!node)return []
+  if(node.type==='task')return [node.id]
+  return (node.children||[]).flatMap(objectiveTreeTaskIds)
+}
+function QuestObjectiveNode({node,checkedIds,onToggle,disabled}) {
+  if(!node)return null
+  if(node.type==='task')return <label className={'quest-objective-task'+(checkedIds.has(node.id)?' checked':'')+(node.optional?' optional':'')}>
+    <input type="checkbox" checked={checkedIds.has(node.id)} disabled={disabled} onChange={()=>onToggle(node.id)}/>
+    <span className="quest-objective-box">{checkedIds.has(node.id)?'✓':''}</span>
+    <span className="quest-objective-copy"><b>{node.text}</b>
+      {node.optional&&<small>OPTIONAL</small>}
+      {!!node.maps?.length&&<small>MAP: {node.maps.join(', ')}</small>}
+      {!!node.itemNames?.length&&<small>ITEMS: {node.itemNames.join(', ')}</small>}
+    </span>
+  </label>
+  const children=node.children||[]
+  const label=node.label||(node.mode==='any'?'Complete any one of these steps':node.mode==='all'?'Complete every required branch':node.mode==='sequence'?'Complete these steps in order':'Complete these steps')
+  return <div className={'quest-objective-group mode-'+node.mode}>
+    <div className="quest-objective-group-label">{label}</div>
+    <div className="quest-objective-children">{children.map(child=><QuestObjectiveNode key={child.id} node={child} checkedIds={checkedIds} onToggle={onToggle} disabled={disabled}/>)}</div>
   </div>
 }
 
